@@ -13,6 +13,7 @@ import {
   type ModuleManifest,
 } from '@matrica4/contract';
 import { createEventBus, scopeBusForModule } from './eventBus.js';
+import { ReportHub } from './reports.js';
 
 export interface KernelOptions {
   /** Каталог с модулями (каждый модуль — папка с manifest.json). */
@@ -73,6 +74,7 @@ export class Kernel {
   /** Отвергнутые до загрузки (битые манифесты, коллизии имён) — отдельно от принятых. */
   private rejected: ModuleReport[] = [];
   private readonly logSink: (line: string) => void;
+  private readonly reports = new ReportHub();
   private readonly bus = createEventBus((topic, err) => {
     this.logSink(`[kernel] подписчик топика ${topic} бросил: ${String(err)}`);
   });
@@ -213,6 +215,7 @@ export class Kernel {
     // Рестарт после stop(): каждый запуск строит состояние заново.
     this.modules.clear();
     this.rejected = [];
+    this.reports.clear();
     const quarantined = this.consumeCrashedModule();
     this.discover();
     const orderedNames = this.order();
@@ -245,18 +248,27 @@ export class Kernel {
         this.logSink(`[kernel] ${name} отвергнут: ${mod.reason}`);
         continue;
       }
-      const ctx: ModuleContext = {
-        // Модуль получает замороженную копию — рантайм-мутация «декларативных»
-        // вкладов мимо CI-гейта невозможна.
-        manifest: deepFreeze(structuredClone(mod.manifest)),
-        coreApiVersion: CORE_API_VERSION,
-        events: scopeBusForModule(this.bus, name, (topic) => {
-          this.logSink(`[kernel] ${name} попытался публиковать в чужой топик ${topic} — отброшено`);
-        }),
-        log: this.makeLogger(name),
-      };
       try {
         this.writeActivatingMarker(name);
+        // Отчёты грузятся до activate и атомарно; падение entry = отказ активации
+        // модуля (как бросок из activate), без полузарегистрированных вкладов.
+        await this.reports.loadModule(
+          name,
+          mod.dir,
+          mod.manifest.contributes?.reports ?? [],
+          (line) => this.logSink(line),
+        );
+        const ctx: ModuleContext = {
+          // Модуль получает замороженную копию — рантайм-мутация «декларативных»
+          // вкладов мимо CI-гейта невозможна.
+          manifest: deepFreeze(structuredClone(mod.manifest)),
+          coreApiVersion: CORE_API_VERSION,
+          events: scopeBusForModule(this.bus, name, (topic) => {
+            this.logSink(`[kernel] ${name} попытался публиковать в чужой топик ${topic} — отброшено`);
+          }),
+          log: this.makeLogger(name),
+          proposed_reports: this.reports.api,
+        };
         const entryUrl = pathToFileURL(entryPath).href;
         const imported = (await import(entryUrl)) as { default?: ModuleActivate };
         if (typeof imported.default !== 'function') {
@@ -266,6 +278,7 @@ export class Kernel {
         mod.state = 'active';
         this.logSink(`[kernel] ${name}@${mod.manifest.version} активирован`);
       } catch (err) {
+        this.reports.removeModule(name);
         mod.state = 'failed';
         mod.reason = String(err);
         this.logSink(`[kernel] ${name} упал при активации, изолирован: ${String(err)}`);
@@ -311,6 +324,7 @@ export class Kernel {
       mod.reason = 'ядро остановлено';
       delete mod.instance;
     }
+    this.reports.clear();
     this.started = false;
   }
 }

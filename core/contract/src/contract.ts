@@ -18,7 +18,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Текущая версия API ядра (semver `major.minor.patch`). Только растёт. */
-export const CORE_API_VERSION = '0.1.0';
+export const CORE_API_VERSION = '0.2.0';
 
 /**
  * Сравнение semver-версий контракта: -1 | 0 | 1.
@@ -65,10 +65,11 @@ export interface PageContribution {
 /**
  * Отчёт-пресет, который модуль вкладывает в движок отчётов.
  *
- * Механизм исполнения (кто и как загружает entry) в Ф0 сознательно не
- * определён: его спроектирует Ф1 (пилот — модуль отчётов) как аддитивное
- * расширение — ядро загружает entry и отдаёт реестр вкладов через
- * `proposed_*`-API контекста. Модули НЕ импортируют чужие entry напрямую.
+ * Механизм исполнения определён в Ф1 как `proposed_*`-расширение: ядро
+ * загружает `entry` как модуль с default-экспортом `proposed_ReportBuilder`
+ * и отдаёт реестр загруженных отчётов через `ModuleContext.proposed_reports`.
+ * Модули НЕ импортируют чужие entry напрямую; код отчёта читает данные
+ * только через переданный `proposed_ReportDataPort`.
  */
 export interface ReportContribution {
   id: string;
@@ -288,6 +289,102 @@ function validateContributions(raw: unknown, moduleName: string): string[] {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// proposed_* (Ф1 — пилот модуля отчётов; API может меняться/исчезать)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Значение ячейки таблицы отчёта (сериализуемое, без БД-типов). */
+export type proposed_ReportCellValue = string | number | boolean | null;
+
+/** Строка результата отчёта: колонка → значение. */
+export type proposed_ReportRow = Record<string, proposed_ReportCellValue>;
+
+/** Итоги отчёта (именованные счётчики/суммы). */
+export type proposed_ReportTotals = Record<string, number>;
+
+/** Описание колонки отчёта. */
+export interface proposed_ReportColumn {
+  key: string;
+  label: string;
+  kind?: 'text' | 'number' | 'date' | 'datetime';
+  align?: 'left' | 'right';
+}
+
+/** Живая сущность EAV-слоя в проекции, не зависящей от SQL-диалекта. */
+export interface proposed_ReportEntity {
+  id: string;
+  /** Код типа сущности (`entity_types.code`), например `employee`. */
+  typeCode: string;
+  /** Атрибуты сущности: код атрибута → значение (как хранится в EAV). */
+  attrs: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Read-only порт данных для переносимого кода отчётов.
+ *
+ * Реализуется адаптерами вне модуля: локальная SQLite-реплика и серверный
+ * PostgreSQL дают один и тот же контракт; модуль не знает ни драйвера, ни
+ * диалекта SQL (боль №4: отчёты доступны вебу, планшету и ИИ).
+ * Адаптер — доверенный читатель: белый список таблиц/типов проверяет он сам.
+ */
+export interface proposed_ReportDataPort {
+  /** Все неудалённые сущности указанного типа (EAV). */
+  listEntities(typeCode: string): Promise<readonly proposed_ReportEntity[]>;
+  /** Строки строгого справочника/таблицы по имени из белого списка адаптера. */
+  listRows(table: string): Promise<readonly Readonly<Record<string, proposed_ReportCellValue>>[]>;
+}
+
+/** Параметры фильтрации отчёта (форма — у конкретного отчёта). */
+export type proposed_ReportFilters = Readonly<Record<string, unknown>>;
+
+/** Успешный результат построения отчёта. */
+export interface proposed_ReportSuccess {
+  ok: true;
+  /** Локальный id вклада `contributes.reports[].id`. */
+  reportId: string;
+  title: string;
+  subtitle?: string;
+  columns: readonly proposed_ReportColumn[];
+  rows: readonly proposed_ReportRow[];
+  totals?: proposed_ReportTotals;
+  generatedAt: number;
+}
+
+/** Результат построения отчёта: данные или человекочитаемая ошибка. */
+export type proposed_ReportResult =
+  | proposed_ReportSuccess
+  | { ok: false; error: string };
+
+/** Сигнатура builder-реализации отчёта (default export из `ReportContribution.entry`). */
+export type proposed_ReportBuilder = (
+  data: proposed_ReportDataPort,
+  filters: proposed_ReportFilters | undefined,
+) => proposed_ReportResult | Promise<proposed_ReportResult>;
+
+/** Дескриптор загруженного ядром отчёта. */
+export interface proposed_ReportDescriptor {
+  /** Глобальный ключ `<module>.<id>`. */
+  key: string;
+  module: string;
+  reportId: string;
+  title: string;
+}
+
+/**
+ * Реестр отчётов активных модулей. Ядро загружает entry из
+ * `contributes.reports` и отдаёт реестр через `ModuleContext.proposed_reports`.
+ * Исполнение — только поверх переданного порта данных.
+ */
+export interface proposed_ReportRegistry {
+  list(): readonly proposed_ReportDescriptor[];
+  has(key: string): boolean;
+  execute(
+    key: string,
+    data: proposed_ReportDataPort,
+    filters?: proposed_ReportFilters,
+  ): Promise<proposed_ReportResult>;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Runtime-контракт: то, что модуль получает и отдаёт при активации
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -338,6 +435,11 @@ export interface ModuleContext {
   readonly coreApiVersion: string;
   readonly events: EventBus;
   readonly log: ModuleLogger;
+  /**
+   * proposed_*-расширение Ф1: реестр отчётов, загруженных ядром из
+   * `contributes.reports`. Есть у активного модуля; проверяй наличие.
+   */
+  readonly proposed_reports?: proposed_ReportRegistry;
 }
 
 /** Что модуль возвращает из activate(). Всё опционально. */

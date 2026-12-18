@@ -43,6 +43,19 @@ importers:
         specifier: ^3.0.5
         version: 3.2.7(@types/node@24.13.3)
 
+  modules/reports:
+    dependencies:
+      '@matrica4/contract':
+        specifier: workspace:*
+        version: link:../../core/contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.13.3
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
   modules/sample:
     dependencies:
       '@matrica4/contract':
