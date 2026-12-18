@@ -29,6 +29,21 @@
         "id": "products_catalog",
         "title": "Товары: каталог",
         "entry": "dist/reports/productsCatalog.js"
+      },
+      {
+        "id": "organization_structure",
+        "title": "Структура предприятия",
+        "entry": "dist/reports/organizationStructure.js"
+      },
+      {
+        "id": "tools_inventory",
+        "title": "Инструменты: учет по подразделениям",
+        "entry": "dist/reports/toolsInventory.js"
+      },
+      {
+        "id": "services_pricelist",
+        "title": "Услуги: прайс-лист",
+        "entry": "dist/reports/servicesPricelist.js"
       }
     ]
   }
