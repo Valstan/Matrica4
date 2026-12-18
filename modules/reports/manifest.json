@@ -1,0 +1,23 @@
+{
+  "name": "reports",
+  "version": "0.1.0",
+  "title": "Отчёты",
+  "coreApi": "0.2.0",
+  "entry": "dist/index.js",
+  "proposedApis": [
+    "proposed_ReportBuilder",
+    "proposed_ReportDataPort",
+    "proposed_ReportFilters",
+    "proposed_ReportResult",
+    "proposed_reports"
+  ],
+  "contributes": {
+    "reports": [
+      {
+        "id": "employees_roster",
+        "title": "Список сотрудников",
+        "entry": "dist/reports/employeesRoster.js"
+      }
+    ]
+  }
+}

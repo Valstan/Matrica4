@@ -19,8 +19,22 @@ const { validateManifest, compareCoreVersions, CORE_API_VERSION } = await import
   pathToFileURL(contractDist).href
 );
 
-/** proposed_*-API, существующие в контракте сейчас (Ф0 — ни одного). */
-const KNOWN_PROPOSED_APIS = new Set();
+/** proposed_*-API, существующие в контракте сейчас (Ф1 — модуль отчётов). */
+const KNOWN_PROPOSED_APIS = new Set([
+  'proposed_ReportCellValue',
+  'proposed_ReportRow',
+  'proposed_ReportTotals',
+  'proposed_ReportColumn',
+  'proposed_ReportEntity',
+  'proposed_ReportDataPort',
+  'proposed_ReportFilters',
+  'proposed_ReportSuccess',
+  'proposed_ReportResult',
+  'proposed_ReportBuilder',
+  'proposed_ReportDescriptor',
+  'proposed_ReportRegistry',
+  'proposed_reports',
+]);
 
 const errors = [];
 const modulesRoot = join(root, 'modules');
