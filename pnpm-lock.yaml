@@ -27,6 +27,22 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  core/data:
+    dependencies:
+      '@matrica4/contract':
+        specifier: workspace:*
+        version: link:../contract
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.13.3
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7(@types/node@24.13.3)
+
   core/kernel:
     dependencies:
       '@matrica4/contract':
