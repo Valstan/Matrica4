@@ -2,6 +2,7 @@
 
 export const UNKNOWN_ENTITY_LABEL = '(без названия)';
 export const NOT_SPECIFIED_LABEL = '(не указано)';
+export const UNKNOWN_CONTRACT_LABEL = '(не указан)';
 
 export type EmploymentStatusCode = 'working' | 'fired' | 'decret' | 'sick_leave';
 
@@ -15,6 +16,10 @@ export function normalizeText(value: unknown, fallback = ''): string {
   const s = typeof value === 'string' ? value : value == null ? '' : String(value);
   const t = s.trim();
   return t ? t : fallback;
+}
+
+export function hasText(value: unknown): boolean {
+  return normalizeText(value, '') !== '';
 }
 
 export function asNumber(value: unknown): number | null {
@@ -194,6 +199,56 @@ export function computeObjectProgress(flags: Partial<Record<StatusCode, boolean>
   return max;
 }
 
+// ── Вид договора, сроки и фильтры договоров (как v3) ───────────────────────
+
+export type ContractKind = 'military' | 'civil';
+export const DEFAULT_CONTRACT_KIND: ContractKind = 'military';
+export const CONTRACT_KIND_LABELS: Record<ContractKind, string> = {
+  military: 'ГОЗ',
+  civil: 'Гражданский',
+};
+
+export function parseContractKind(raw: unknown): ContractKind | null {
+  const value = String(raw ?? '').trim();
+  return value === 'military' || value === 'civil' ? value : null;
+}
+
+export function matchesDueState(dueAt: number | null, now: number, dueState: string): boolean {
+  if (dueState === 'all') return true;
+  if (!dueAt) return dueState === 'no_due';
+  const daysLeft = Math.ceil((dueAt - now) / (24 * 60 * 60 * 1000));
+  if (dueState === 'overdue') return daysLeft < 0;
+  if (dueState === 'due_30') return daysLeft >= 0 && daysLeft <= 30;
+  if (dueState === 'due_90') return daysLeft >= 0 && daysLeft <= 90;
+  if (dueState === 'no_due') return false;
+  return true;
+}
+
+export function matchesPresenceFilter(value: unknown, state: string): boolean {
+  if (state === 'all') return true;
+  const present = hasText(value);
+  if (state === 'with') return present;
+  if (state === 'without') return !present;
+  return true;
+}
+
+export function classifyContractRisk(dueAt: number | null, now: number): string {
+  if (!dueAt) return 'Без срока';
+  const daysLeft = Math.ceil((dueAt - now) / (24 * 60 * 60 * 1000));
+  if (daysLeft < 0) return 'Просрочен';
+  if (daysLeft <= 30) return 'Высокий (<= 30 дн.)';
+  if (daysLeft <= 90) return 'Средний (<= 90 дн.)';
+  return 'Низкий (> 90 дн.)';
+}
+
+export function matchesProgressState(progressPct: number, state: string): boolean {
+  if (state === 'all') return true;
+  if (state === 'no_progress') return progressPct <= 0;
+  if (state === 'completed') return progressPct >= 100;
+  if (state === 'in_progress') return progressPct > 0 && progressPct < 100;
+  return true;
+}
+
 // ── Разделы договора (как `parseContractSections` v3, только чтение) ────────
 
 export interface ContractSectionLike {
@@ -202,6 +257,7 @@ export interface ContractSectionLike {
   dueAt: number | null;
   internalNumber: string;
   customerId: string | null;
+  kind: ContractKind;
   engineBrands: ReadonlyArray<Record<string, unknown>>;
   parts: ReadonlyArray<Record<string, unknown>>;
 }
@@ -234,6 +290,7 @@ function emptySection(): ContractSectionLike {
     dueAt: null,
     internalNumber: '',
     customerId: null,
+    kind: DEFAULT_CONTRACT_KIND,
     engineBrands: [],
     parts: [],
   };
@@ -263,6 +320,7 @@ export function parseContractSections(
             internalNumber: String(primaryRaw.internalNumber ?? primaryRaw.number ?? ''),
             customerId:
               primaryRaw.customerId != null ? String(primaryRaw.customerId) : null,
+            kind: parseContractKind(primaryRaw.kind) ?? DEFAULT_CONTRACT_KIND,
             engineBrands: parseSectionItems(primaryRaw.engineBrands),
             parts: parseSectionItems(primaryRaw.parts),
           }
@@ -276,6 +334,7 @@ export function parseContractSections(
         dueAt: typeof add.dueAt === 'number' ? add.dueAt : null,
         internalNumber: '',
         customerId: null,
+        kind: DEFAULT_CONTRACT_KIND,
         engineBrands: parseSectionItems(add.engineBrands),
         parts: parseSectionItems(add.parts),
       };
@@ -289,6 +348,7 @@ export function parseContractSections(
       dueAt: typeof safe.due_date === 'number' ? safe.due_date : null,
       internalNumber: String(safe.internal_number ?? ''),
       customerId: safe.customer_id != null ? String(safe.customer_id) : null,
+      kind: DEFAULT_CONTRACT_KIND,
       engineBrands: [],
       parts: [],
     },
@@ -335,6 +395,15 @@ export function collectContractEngineQty(attrs: Readonly<Record<string, unknown>
   }
   if (total > 0) return total;
   return Math.max(0, asNumber(attrs.engine_count_total) ?? 0);
+}
+
+/** Эффективный срок исполнения: последний заполненный срок ДС важнее основного. */
+export function effectiveContractDueAt(sections: ParsedContractSections): number | null {
+  let dueAt: number | null = sections.primary.dueAt ?? null;
+  for (const addon of sections.addons) {
+    if (addon.dueAt != null) dueAt = addon.dueAt;
+  }
+  return dueAt;
 }
 
 // ── Дети сотрудников ────────────────────────────────────────────────────────

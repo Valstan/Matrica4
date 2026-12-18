@@ -59,6 +59,21 @@
         "id": "counterparties_summary",
         "title": "Контрагенты: сводка по контрактам",
         "entry": "dist/reports/counterpartiesSummary.js"
+      },
+      {
+        "id": "contracts_finance",
+        "title": "Финансовая сводка по контрактам",
+        "entry": "dist/reports/contractsFinance.js"
+      },
+      {
+        "id": "contracts_deadlines",
+        "title": "Контракты: сроки и риски",
+        "entry": "dist/reports/contractsDeadlines.js"
+      },
+      {
+        "id": "contracts_requisites",
+        "title": "Контракты: реквизиты для бухгалтерии",
+        "entry": "dist/reports/contractsRequisites.js"
       }
     ]
   }
