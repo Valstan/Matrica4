@@ -10,6 +10,9 @@ import buildServicesPricelist from '../../../modules/reports/dist/reports/servic
 import buildChildrenRoster from '../../../modules/reports/dist/reports/childrenRoster.js';
 import buildPartsCompatibility from '../../../modules/reports/dist/reports/partsCompatibility.js';
 import buildCounterpartiesSummary from '../../../modules/reports/dist/reports/counterpartiesSummary.js';
+import buildContractsFinance from '../../../modules/reports/dist/reports/contractsFinance.js';
+import buildContractsDeadlines from '../../../modules/reports/dist/reports/contractsDeadlines.js';
+import buildContractsRequisites from '../../../modules/reports/dist/reports/contractsRequisites.js';
 
 /**
  * Интеграция варианта A: один и тот же билдер модуля отчётов исполняется над
@@ -220,6 +223,9 @@ describe('вариант A: один билдер поверх SQLite и Postgre
         [buildChildrenRoster, { state: 'all' }],
         [buildPartsCompatibility, undefined],
         [buildCounterpartiesSummary, { startMs: 500, endMs: 5000 }],
+        [buildContractsFinance, { startMs: 500, endMs: 5000 }],
+        [buildContractsDeadlines, { startMs: 500, endMs: 5000 }],
+        [buildContractsRequisites, { startMs: 500, endMs: 5000 }],
       ] as const;
       for (const [build, filters] of cases) {
         const fromSqlite = await build(sqlite.port, filters);
