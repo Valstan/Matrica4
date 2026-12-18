@@ -5,6 +5,7 @@ import type {
   proposed_ReportRow,
   proposed_ReportTotals,
 } from '@matrica4/contract';
+import { asNumber, text } from './shared.js';
 
 /**
  * Отчёт «Список сотрудников» — вертикальный срез Ф1.
@@ -24,21 +25,6 @@ const COLUMNS: readonly proposed_ReportColumn[] = [
   { key: 'department', label: 'Подразделение' },
   { key: 'employmentStatus', label: 'Статус' },
 ];
-
-function text(value: unknown): string {
-  if (typeof value === 'string') return value.trim();
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return '';
-}
-
-function asNumber(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
 
 function joinName(attrs: Readonly<Record<string, unknown>>): string {
   const explicit = text(attrs.full_name);

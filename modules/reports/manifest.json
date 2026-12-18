@@ -6,9 +6,16 @@
   "entry": "dist/index.js",
   "proposedApis": [
     "proposed_ReportBuilder",
+    "proposed_ReportCellValue",
+    "proposed_ReportColumn",
     "proposed_ReportDataPort",
+    "proposed_ReportEntity",
     "proposed_ReportFilters",
+    "proposed_ReportRegistry",
     "proposed_ReportResult",
+    "proposed_ReportRow",
+    "proposed_ReportSuccess",
+    "proposed_ReportTotals",
     "proposed_reports"
   ],
   "contributes": {
@@ -17,6 +24,11 @@
         "id": "employees_roster",
         "title": "Список сотрудников",
         "entry": "dist/reports/employeesRoster.js"
+      },
+      {
+        "id": "products_catalog",
+        "title": "Товары: каталог",
+        "entry": "dist/reports/productsCatalog.js"
       }
     ]
   }
