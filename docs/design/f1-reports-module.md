@@ -1,6 +1,6 @@
 # Ф1 — модуль отчётов: порт данных, адаптеры и `proposed_*`-контракт
 
-**Статус:** решение владельца 2026-12-18 (вариант A); вертикальный срез и адаптеры SQLite/PG реализованы.
+**Статус:** решение владельца 2026-12-18 (вариант A); вертикальный срез, адаптеры SQLite/PG и 5 пресетов реализованы.
 **Основание:** Ф1 kickoff `matrica-v4-kickoff-2026-08.md` (раздел Ф1), концепт v4 (боль №4), `AGENTS.md`.
 
 ## Решение
@@ -45,17 +45,20 @@
 
 ## Модуль `modules/reports`
 
-- `manifest.json`: `coreApi: "0.2.0"`, полный список использованных `proposedApis`, вклады `reports`: `employees_roster` («Список сотрудников») и `products_catalog` («Товары: каталог»).
+- `manifest.json`: `coreApi: "0.2.0"`, полный список использованных `proposedApis`, вклады `reports`: `employees_roster` («Список сотрудников»), `products_catalog` («Товары: каталог»), `organization_structure` («Структура предприятия»), `tools_inventory` («Инструменты: учет по подразделениям»), `services_pricelist` («Услуги: прайс-лист»).
 - `src/index.ts`: точка активации/health/deactivate; логирует число своих вкладов через `ctx.proposed_reports.list()`.
-- `src/reports/shared.ts`: безопасные `text`/`asNumber`.
+- `src/reports/shared.ts`: общие безопасные приведения и помощники (текст/числа, период, статусы занятости, `entityLabel`/`pickHumanText` без утечки идентификаторов).
 - `src/reports/employeesRoster.ts`: переносимый билдер «Список сотрудников» поверх `listEntities('employee')` (сортировка, фильтр по статусу, итоги).
 - `src/reports/productsCatalog.ts`: перенос `products_catalog` v3 поверх `listEntities('product')` (сортировка по названию, неотрицательная цена, итоги `products`/`totalAmountRub`/`avgAmountRub`).
-- Импорты модуля — только `@matrica4/contract` (типы) и `node:*` в тестах; тесты `src/test/*.test.ts` на `node:test` с in-memory портом (4 теста).
+- `src/reports/organizationStructure.ts`: перенос `organization_structure` v3 — цеха из справочника `directory_workshops` (если разрешён портом; недоступность не роняет отчёт) и подразделения из `department`, численность/работающие/уволенные по сотрудникам, фильтры `structureKind`/`includeInactive`/`includeEmpty`.
+- `src/reports/toolsInventory.ts`: перенос `tools_inventory` v3 — период по дате получения, фильтры подразделений и статуса учёта, итоги по инструментам.
+- `src/reports/servicesPricelist.ts`: перенос `services_pricelist` v3 — прайс услуг с привязками к деталям (висячие ссылки — человеческой подписью, не id), фильтр `onlyLinkedParts`, неотрицательная цена.
+- Импорты модуля — только `@matrica4/contract` (типы) и `node:*` в тестах; тесты `src/test/*.test.ts` на `node:test` с in-memory портом (9 тестов).
 - `core/kernel/test/reports.test.ts`: загрузка вклада, исполнение через контекст, изоляция упавшего entry/билдера, path traversal, очистка реестра при `stop`/рестарте (6 тестов).
 
 ## Что сознательно не входит
 
-- Перенос остальных пресетов v3 (`electron-app/src/main/services/reports/` + `backend-api/src/routes/reports.ts`, read-only в `../MatricaRMZ/`).
+- Перенос остальных пресетов v3 (`electron-app/src/main/services/reports/` + `backend-api/src/routes/reports.ts`, read-only в `../MatricaRMZ/`): контрагенты, дети, двигатели, контракты, наряды, склад, аудит и др.; разрезные `totalsByGroup` контрактом пока не предусмотрены (аддитивное расширение — при переносе).
 - Рендер/печать/CSV/1С-XML/HTML, HTTP-эндпойнт и страница оболочки для вызова `execute`.
 - Подключение реальных SQLite-файла и `pg.Pool` в оболочках (Ф2-мост) — адаптеры принимают готовые `DatabaseSync`/`query` и не знают хостнеймов и кредов.
 - ИИ-оркестратор: отчёты остаются детерминированным исполнением; LLM в транзакционном пути нет.
@@ -69,4 +72,4 @@
 
 ## Проверки
 
-`corepack pnpm build`, `typecheck`, `lint`, `test` (ядро 37, `core/data` 7, модуль reports 4), `verify` (2 модуля, контракт 0.2.0) — зелёные; recon-аудит `git ls-files` — чисто.
+`corepack pnpm build`, `typecheck`, `lint`, `test` (ядро 37, `core/data` 7, модуль reports 9), `verify` (2 модуля, контракт 0.2.0) — зелёные; recon-аудит `git ls-files` — чисто.

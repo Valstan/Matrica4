@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test dist/test/employeesRoster.test.js dist/test/productsCatalog.test.js"
+    "test": "node --test dist/test/employeesRoster.test.js dist/test/productsCatalog.test.js dist/test/catalogs.test.js"
   },
   "dependencies": {
     "@matrica4/contract": "workspace:*"
