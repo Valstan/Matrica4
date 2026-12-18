@@ -44,6 +44,21 @@
         "id": "services_pricelist",
         "title": "Услуги: прайс-лист",
         "entry": "dist/reports/servicesPricelist.js"
+      },
+      {
+        "id": "children_roster",
+        "title": "Дети сотрудников: список и выдача подарков",
+        "entry": "dist/reports/childrenRoster.js"
+      },
+      {
+        "id": "parts_compatibility",
+        "title": "Детали: совместимость по маркам",
+        "entry": "dist/reports/partsCompatibility.js"
+      },
+      {
+        "id": "counterparties_summary",
+        "title": "Контрагенты: сводка по контрактам",
+        "entry": "dist/reports/counterpartiesSummary.js"
       }
     ]
   }

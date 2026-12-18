@@ -1,6 +1,6 @@
 # Ф1 — модуль отчётов: порт данных, адаптеры и `proposed_*`-контракт
 
-**Статус:** решение владельца 2026-12-18 (вариант A); вертикальный срез, адаптеры SQLite/PG и 5 пресетов реализованы.
+**Статус:** решение владельца 2026-12-18 (вариант A); вертикальный срез, адаптеры SQLite/PG и 8 пресетов реализованы.
 **Основание:** Ф1 kickoff `matrica-v4-kickoff-2026-08.md` (раздел Ф1), концепт v4 (боль №4), `AGENTS.md`.
 
 ## Решение
@@ -31,7 +31,7 @@
 - `src/sqlitePort.ts` — `node:sqlite` (`DatabaseSync`), read-only запросы по таблицам v3: `entities`, `entity_types`, `attribute_defs`, `attribute_values`; удалённые (`deleted_at IS NOT NULL`) отсекаются джойнами/условиями.
 - `src/postgresPort.ts` — тот же SQL с `$1` через переданный `query`; принимает `{ rows }` (совместимо с `pg.Pool`) или простой массив строк.
 - Белый список — граница доверия адаптера: таблица вне `allowedTables` отвергается (SQL не строится по произвольному имени), тип вне `allowedEntityTypes` — тоже. Порт только читает, DDL нет.
-- Тесты: `test/port.test.ts` (SQLite на `node:sqlite` + PG-мок: одна проекция, белые списки, валидация опций, сериализация) и `test/reportsIntegration.test.ts` (один и тот же билдер модуля поверх обоих адаптеров даёт одинаковый результат).
+- `test/port.test.ts` (SQLite на `node:sqlite` + PG-мок: одна проекция, белые списки, валидация опций, сериализация) и `test/reportsIntegration.test.ts` (все 8 отчётов модуля поверх обоих адаптеров дают одинаковый результат).
 
 ## Загрузка и исполнение в ядре
 
@@ -45,7 +45,7 @@
 
 ## Модуль `modules/reports`
 
-- `manifest.json`: `coreApi: "0.2.0"`, полный список использованных `proposedApis`, вклады `reports`: `employees_roster` («Список сотрудников»), `products_catalog` («Товары: каталог»), `organization_structure` («Структура предприятия»), `tools_inventory` («Инструменты: учет по подразделениям»), `services_pricelist` («Услуги: прайс-лист»).
+- `manifest.json`: `coreApi: "0.2.0"`, полный список использованных `proposedApis`, вклады `reports`: `employees_roster` («Список сотрудников»), `products_catalog` («Товары: каталог»), `organization_structure` («Структура предприятия»), `tools_inventory` («Инструменты: учет по подразделениям»), `services_pricelist` («Услуги: прайс-лист»), `children_roster` («Дети сотрудников»), `parts_compatibility` («Детали: совместимость по маркам»), `counterparties_summary` («Контрагенты: сводка по контрактам»).
 - `src/index.ts`: точка активации/health/deactivate; логирует число своих вкладов через `ctx.proposed_reports.list()`.
 - `src/reports/shared.ts`: общие безопасные приведения и помощники (текст/числа, период, статусы занятости, `entityLabel`/`pickHumanText` без утечки идентификаторов).
 - `src/reports/employeesRoster.ts`: переносимый билдер «Список сотрудников» поверх `listEntities('employee')` (сортировка, фильтр по статусу, итоги).
@@ -53,12 +53,15 @@
 - `src/reports/organizationStructure.ts`: перенос `organization_structure` v3 — цеха из справочника `directory_workshops` (если разрешён портом; недоступность не роняет отчёт) и подразделения из `department`, численность/работающие/уволенные по сотрудникам, фильтры `structureKind`/`includeInactive`/`includeEmpty`.
 - `src/reports/toolsInventory.ts`: перенос `tools_inventory` v3 — период по дате получения, фильтры подразделений и статуса учёта, итоги по инструментам.
 - `src/reports/servicesPricelist.ts`: перенос `services_pricelist` v3 — прайс услуг с привязками к деталям (висячие ссылки — человеческой подписью, не id), фильтр `onlyLinkedParts`, неотрицательная цена.
-- Импорты модуля — только `@matrica4/contract` (типы) и `node:*` в тестах; тесты `src/test/*.test.ts` на `node:test` с in-memory портом (9 тестов).
+- `src/reports/childrenRoster.ts`: перенос `children_roster` v3 — дети из `erp_employee_children` (`listRows`), родитель из EAV `employee`, возраст от даты рождения, подарки в этом году из `erp_gift_records`, фильтры периода и состояния (`active`/`silver`).
+- `src/reports/partsCompatibility.ts`: перенос `parts_compatibility` v3 — обе ветки (связи `part_engine_brand` и `engine_brand_ids`/`engine_brand_qty_map` в карточке детали), фильтры по маркам и поставщикам, висячие марки подписью, итоги `parts`/`brands`/`totalQty`.
+- `src/reports/counterpartiesSummary.ts`: перенос `counterparties_summary` v3 — контракты в периоде по дате подписания, суммы/количество двигателей из разделов договора (`contract_sections`) или legacy-атрибутов, средний прогресс двигателей по статусам; контрагенты из EAV `counterparty`/`customer` (`counterpartyOptions.ts`).
+- Импорты модуля — только `@matrica4/contract` (типы) и `node:*` в тестах; тесты `src/test/*.test.ts` на `node:test` с in-memory портом (12 тестов).
 - `core/kernel/test/reports.test.ts`: загрузка вклада, исполнение через контекст, изоляция упавшего entry/билдера, path traversal, очистка реестра при `stop`/рестарте (6 тестов).
 
 ## Что сознательно не входит
 
-- Перенос остальных пресетов v3 (`electron-app/src/main/services/reports/` + `backend-api/src/routes/reports.ts`, read-only в `../MatricaRMZ/`): контрагенты, дети, двигатели, контракты, наряды, склад, аудит и др.; разрезные `totalsByGroup` контрактом пока не предусмотрены (аддитивное расширение — при переносе).
+- Перенос остальных пресетов v3 (`electron-app/src/main/services/reports/` + `backend-api/src/routes/reports.ts`, read-only в `../MatricaRMZ/`): двигатели, контракты, наряды, склад, аудит и др.; разрезные `totalsByGroup` контрактом пока не предусмотрены (аддитивное расширение — при переносе).
 - Рендер/печать/CSV/1С-XML/HTML, HTTP-эндпойнт и страница оболочки для вызова `execute`.
 - Подключение реальных SQLite-файла и `pg.Pool` в оболочках (Ф2-мост) — адаптеры принимают готовые `DatabaseSync`/`query` и не знают хостнеймов и кредов.
 - ИИ-оркестратор: отчёты остаются детерминированным исполнением; LLM в транзакционном пути нет.
@@ -72,4 +75,4 @@
 
 ## Проверки
 
-`corepack pnpm build`, `typecheck`, `lint`, `test` (ядро 37, `core/data` 7, модуль reports 9), `verify` (2 модуля, контракт 0.2.0) — зелёные; recon-аудит `git ls-files` — чисто.
+`corepack pnpm build`, `typecheck`, `lint`, `test` (ядро 37, `core/data` 7, модуль reports 12), `verify` (2 модуля, контракт 0.2.0) — зелёные; recon-аудит `git ls-files` — чисто.
