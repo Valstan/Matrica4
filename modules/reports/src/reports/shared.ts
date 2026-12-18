@@ -137,3 +137,277 @@ export function flagValue(value: unknown, fallback = true): boolean {
   if (!s) return fallback;
   return !['0', 'false', 'no', 'off'].includes(s);
 }
+
+// ── Статусы договора/двигателя (как `contract.ts` v3) ───────────────────────
+
+export const STATUS_CODES = [
+  'status_rework_sent',
+  'status_scrap_confirmed',
+  'status_repair_started',
+  'status_repaired',
+  'status_customer_sent',
+  'status_customer_accepted',
+  'status_storage_received',
+  'status_rejected',
+] as const;
+
+export type StatusCode = (typeof STATUS_CODES)[number];
+
+/** Значение флага статуса из EAV: `true`/`1`/`'true'`; `'false'` — не установлен. */
+export function isEavFlagSet(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value === 1;
+  if (typeof value === 'string') {
+    const t = value.trim().toLowerCase();
+    return t === 'true' || t === '1';
+  }
+  return false;
+}
+
+export function statusProgressPct(code: StatusCode | null | undefined): number {
+  if (!code) return 0;
+  switch (code) {
+    case 'status_customer_sent':
+    case 'status_rejected':
+    case 'status_customer_accepted':
+    case 'status_rework_sent':
+      return 100;
+    case 'status_repaired':
+      return 70;
+    case 'status_repair_started':
+      return 40;
+    case 'status_storage_received':
+      return 20;
+    default:
+      return 0;
+  }
+}
+
+export function computeObjectProgress(flags: Partial<Record<StatusCode, boolean>>): number {
+  let max = 0;
+  for (const code of STATUS_CODES) {
+    if (flags[code]) {
+      const p = statusProgressPct(code);
+      if (p > max) max = p;
+    }
+  }
+  return max;
+}
+
+// ── Разделы договора (как `parseContractSections` v3, только чтение) ────────
+
+export interface ContractSectionLike {
+  number: string;
+  signedAt: number | null;
+  dueAt: number | null;
+  internalNumber: string;
+  customerId: string | null;
+  engineBrands: ReadonlyArray<Record<string, unknown>>;
+  parts: ReadonlyArray<Record<string, unknown>>;
+}
+
+export interface ParsedContractSections {
+  primary: ContractSectionLike;
+  addons: ContractSectionLike[];
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function parseSectionItems(value: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(value)) return [];
+  const out: Array<Record<string, unknown>> = [];
+  for (const item of value) {
+    const rec = asRecord(item);
+    if (rec) out.push(rec);
+  }
+  return out;
+}
+
+function emptySection(): ContractSectionLike {
+  return {
+    number: '',
+    signedAt: null,
+    dueAt: null,
+    internalNumber: '',
+    customerId: null,
+    engineBrands: [],
+    parts: [],
+  };
+}
+
+export function parseContractSections(
+  attrs: Readonly<Record<string, unknown>> | null | undefined,
+): ParsedContractSections {
+  const safe = asRecord(attrs) ?? {};
+  let raw: unknown = safe.contract_sections;
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      raw = null;
+    }
+  }
+  const root = asRecord(raw);
+  if (root) {
+    const primaryRaw = asRecord(root.primary);
+    const primary: ContractSectionLike =
+      primaryRaw && typeof primaryRaw.number === 'string'
+        ? {
+            number: String(primaryRaw.number),
+            signedAt: typeof primaryRaw.signedAt === 'number' ? primaryRaw.signedAt : null,
+            dueAt: typeof primaryRaw.dueAt === 'number' ? primaryRaw.dueAt : null,
+            internalNumber: String(primaryRaw.internalNumber ?? primaryRaw.number ?? ''),
+            customerId:
+              primaryRaw.customerId != null ? String(primaryRaw.customerId) : null,
+            engineBrands: parseSectionItems(primaryRaw.engineBrands),
+            parts: parseSectionItems(primaryRaw.parts),
+          }
+        : emptySection();
+    const addonsRaw = Array.isArray(root.addons) ? root.addons : [];
+    const addons = addonsRaw.map((item): ContractSectionLike => {
+      const add = asRecord(item) ?? {};
+      return {
+        number: String(add.number ?? ''),
+        signedAt: typeof add.signedAt === 'number' ? add.signedAt : null,
+        dueAt: typeof add.dueAt === 'number' ? add.dueAt : null,
+        internalNumber: '',
+        customerId: null,
+        engineBrands: parseSectionItems(add.engineBrands),
+        parts: parseSectionItems(add.parts),
+      };
+    });
+    return { primary, addons };
+  }
+  return {
+    primary: {
+      number: String(safe.number ?? ''),
+      signedAt: typeof safe.date === 'number' ? safe.date : null,
+      dueAt: typeof safe.due_date === 'number' ? safe.due_date : null,
+      internalNumber: String(safe.internal_number ?? ''),
+      customerId: safe.customer_id != null ? String(safe.customer_id) : null,
+      engineBrands: [],
+      parts: [],
+    },
+    addons: [],
+  };
+}
+
+function itemQty(item: Record<string, unknown>): number {
+  return Math.max(0, asNumber(item.qty) ?? 0);
+}
+
+function itemUnitPrice(item: Record<string, unknown>): number {
+  return Math.max(0, asNumber(item.unitPrice) ?? 0);
+}
+
+export function collectContractTotals(attrs: Readonly<Record<string, unknown>>): {
+  sections: ParsedContractSections;
+  totalQty: number;
+  totalAmountRub: number;
+} {
+  const sections = parseContractSections(attrs);
+  let totalQty = 0;
+  let totalAmountRub = 0;
+  for (const section of [sections.primary, ...sections.addons]) {
+    for (const item of section.engineBrands) {
+      const qty = itemQty(item);
+      totalQty += qty;
+      totalAmountRub += qty * itemUnitPrice(item);
+    }
+    for (const item of section.parts) {
+      const qty = itemQty(item);
+      totalQty += qty;
+      totalAmountRub += qty * itemUnitPrice(item);
+    }
+  }
+  return { sections, totalQty, totalAmountRub };
+}
+
+export function collectContractEngineQty(attrs: Readonly<Record<string, unknown>>): number {
+  const sections = parseContractSections(attrs);
+  let total = 0;
+  for (const section of [sections.primary, ...sections.addons]) {
+    for (const item of section.engineBrands) total += itemQty(item);
+  }
+  if (total > 0) return total;
+  return Math.max(0, asNumber(attrs.engine_count_total) ?? 0);
+}
+
+// ── Дети сотрудников ────────────────────────────────────────────────────────
+
+export type ChildActivityState = 'active' | 'silver';
+
+export function isSilverParentStatus(code: EmploymentStatusCode): boolean {
+  return code === 'fired' || code === 'decret' || code === 'sick_leave';
+}
+
+export function childActivityState(args: {
+  employmentStatus?: string | null;
+  terminationDate?: number | null;
+}): ChildActivityState {
+  const code = resolveEmploymentStatusCode(args.employmentStatus, args.terminationDate);
+  return isSilverParentStatus(code) ? 'silver' : 'active';
+}
+
+export function childAgeYears(
+  birthDateMs: number | null | undefined,
+  nowMs: number,
+): number | null {
+  const birth = Number(birthDateMs ?? 0);
+  if (!Number.isFinite(birth) || birth <= 0) return null;
+  const now = Number(nowMs ?? 0);
+  if (!Number.isFinite(now) || now <= 0) return null;
+  if (birth > now) return null;
+  const b = new Date(birth);
+  const n = new Date(now);
+  let age = n.getFullYear() - b.getFullYear();
+  const months = n.getMonth() - b.getMonth();
+  if (months < 0 || (months === 0 && n.getDate() < b.getDate())) age -= 1;
+  return age < 0 ? null : age;
+}
+
+export function childGenderLabelRu(gender: unknown): string {
+  const g = String(gender ?? '').trim().toLowerCase();
+  if (g === 'male' || g === 'm' || g === 'муж' || g === 'мальчик') return 'мальчик';
+  if (g === 'female' || g === 'f' || g === 'жен' || g === 'девочка') return 'девочка';
+  return 'не указан';
+}
+
+export function parseChildTags(raw: unknown): string[] {
+  if (raw == null) return [];
+  const textValue = String(raw).trim();
+  if (!textValue) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(textValue);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: string[] = [];
+  for (const item of parsed) {
+    const value = String(item ?? '').trim().slice(0, 60);
+    if (value && !out.includes(value)) out.push(value);
+  }
+  return out;
+}
+
+const CHILD_TAG_CATALOG: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'svo', label: 'дети СВО' },
+  { id: 'treatment', label: 'на лечении' },
+];
+
+export function childTagLabelRu(tag: string): string {
+  const id = String(tag ?? '').trim();
+  const known = CHILD_TAG_CATALOG.find((item) => item.id === id);
+  return known ? known.label : id;
+}
+
+export function childTagsLabelRu(tags: readonly string[] | null | undefined): string {
+  const list = (tags ?? []).map(childTagLabelRu).filter(Boolean);
+  return list.length > 0 ? list.join(', ') : '';
+}

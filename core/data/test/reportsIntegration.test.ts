@@ -7,6 +7,9 @@ import buildProductsCatalog from '../../../modules/reports/dist/reports/products
 import buildOrganizationStructure from '../../../modules/reports/dist/reports/organizationStructure.js';
 import buildToolsInventory from '../../../modules/reports/dist/reports/toolsInventory.js';
 import buildServicesPricelist from '../../../modules/reports/dist/reports/servicesPricelist.js';
+import buildChildrenRoster from '../../../modules/reports/dist/reports/childrenRoster.js';
+import buildPartsCompatibility from '../../../modules/reports/dist/reports/partsCompatibility.js';
+import buildCounterpartiesSummary from '../../../modules/reports/dist/reports/counterpartiesSummary.js';
 
 /**
  * Интеграция варианта A: один и тот же билдер модуля отчётов исполняется над
@@ -14,7 +17,20 @@ import buildServicesPricelist from '../../../modules/reports/dist/reports/servic
  * `generatedAt`). Проверяется на собранном `modules/reports/dist` (CI: build → test).
  */
 
-const TYPE_CODES = ['employee', 'product', 'department', 'tool', 'part', 'service'] as const;
+const TYPE_CODES = [
+  'employee',
+  'product',
+  'department',
+  'tool',
+  'part',
+  'service',
+  'counterparty',
+  'customer',
+  'contract',
+  'engine',
+  'part_engine_brand',
+  'engine_brand',
+] as const;
 
 const EAV_ROWS: Array<Record<string, unknown>> = [
   { entity_id: 'e-1', type_code: 'employee', attr_code: 'name', value_json: JSON.stringify('Иванов Иван') },
@@ -35,10 +51,52 @@ const EAV_ROWS: Array<Record<string, unknown>> = [
   { entity_id: 't-1', type_code: 'tool', attr_code: 'department_id', value_json: JSON.stringify('d-1') },
   { entity_id: 't-1', type_code: 'tool', attr_code: 'received_at', value_json: JSON.stringify(1000) },
   { entity_id: 'part-1', type_code: 'part', attr_code: 'name', value_json: JSON.stringify('Фильтр') },
+  { entity_id: 'part-1', type_code: 'part', attr_code: 'article', value_json: JSON.stringify('F-1') },
+  { entity_id: 'part-1', type_code: 'part', attr_code: 'supplier_id', value_json: JSON.stringify('cp-1') },
   { entity_id: 's-1', type_code: 'service', attr_code: 'name', value_json: JSON.stringify('Замена масла') },
   { entity_id: 's-1', type_code: 'service', attr_code: 'unit', value_json: JSON.stringify('л') },
   { entity_id: 's-1', type_code: 'service', attr_code: 'price', value_json: JSON.stringify(500) },
   { entity_id: 's-1', type_code: 'service', attr_code: 'part_ids', value_json: JSON.stringify(['part-1']) },
+  { entity_id: 'cp-1', type_code: 'counterparty', attr_code: 'name', value_json: JSON.stringify('ООО Ромашка') },
+  { entity_id: 'cp-1', type_code: 'counterparty', attr_code: 'inn', value_json: JSON.stringify('7700000000') },
+  {
+    entity_id: 'c-1',
+    type_code: 'contract',
+    attr_code: 'contract_sections',
+    value_json: JSON.stringify({
+      primary: {
+        number: 'Д-1',
+        signedAt: 1000,
+        customerId: 'cp-1',
+        engineBrands: [{ qty: 1, unitPrice: 1000 }],
+        parts: [],
+      },
+      addons: [],
+    }),
+  },
+  { entity_id: 'eng-1', type_code: 'engine', attr_code: 'contract_id', value_json: JSON.stringify('c-1') },
+  { entity_id: 'eng-1', type_code: 'engine', attr_code: 'status_repaired', value_json: JSON.stringify(true) },
+  { entity_id: 'b-1', type_code: 'engine_brand', attr_code: 'name', value_json: JSON.stringify('ЯМЗ') },
+  { entity_id: 'link-1', type_code: 'part_engine_brand', attr_code: 'part_id', value_json: JSON.stringify('part-1') },
+  { entity_id: 'link-1', type_code: 'part_engine_brand', attr_code: 'engine_brand_id', value_json: JSON.stringify('b-1') },
+  { entity_id: 'link-1', type_code: 'part_engine_brand', attr_code: 'assembly_unit_number', value_json: JSON.stringify('A-1') },
+  { entity_id: 'link-1', type_code: 'part_engine_brand', attr_code: 'quantity', value_json: JSON.stringify(2) },
+];
+
+const CHILDREN = [
+  {
+    id: 'ch-1',
+    employee_id: 'e-1',
+    full_name: 'Иванов Пётр',
+    birth_date: new Date(2020, 0, 1).getTime(),
+    gender: 'male',
+    tags_json: JSON.stringify(['svo']),
+    deleted_at: null,
+  },
+];
+
+const GIFTS = [
+  { id: 'gift-1', recipient_child_id: 'ch-1', given_at: 1000, deleted_at: null },
 ];
 
 const WORKSHOPS = [
@@ -53,6 +111,8 @@ function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } 
     CREATE TABLE attribute_defs (id TEXT PRIMARY KEY, entity_type_id TEXT, code TEXT, deleted_at INTEGER);
     CREATE TABLE attribute_values (id TEXT PRIMARY KEY, entity_id TEXT, attribute_def_id TEXT, value_json TEXT, deleted_at INTEGER);
     CREATE TABLE directory_workshops (id TEXT PRIMARY KEY, code TEXT, name TEXT, is_active INTEGER, display_order INTEGER, deleted_at INTEGER);
+    CREATE TABLE erp_employee_children (id TEXT PRIMARY KEY, employee_id TEXT, full_name TEXT, birth_date INTEGER, gender TEXT, tags_json TEXT, deleted_at INTEGER);
+    CREATE TABLE erp_gift_records (id TEXT PRIMARY KEY, recipient_child_id TEXT, given_at INTEGER, deleted_at INTEGER);
   `);
   const entitiesByType: Record<string, string[]> = {
     employee: ['e-1', 'e-2'],
@@ -61,6 +121,11 @@ function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } 
     tool: ['t-1'],
     part: ['part-1'],
     service: ['s-1'],
+    counterparty: ['cp-1'],
+    contract: ['c-1'],
+    engine: ['eng-1'],
+    part_engine_brand: ['link-1'],
+    engine_brand: ['b-1'],
   };
   for (const typeCode of TYPE_CODES) {
     const typeId = `t-${typeCode}`;
@@ -90,11 +155,22 @@ function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } 
       workshop.id, workshop.code, workshop.name, workshop.is_active, workshop.display_order, workshop.deleted_at,
     );
   }
+  const allowedTables = ['directory_workshops', 'erp_employee_children', 'erp_gift_records'];
+  for (const child of CHILDREN) {
+    db.prepare('INSERT INTO erp_employee_children VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      child.id, child.employee_id, child.full_name, child.birth_date, child.gender, child.tags_json, child.deleted_at,
+    );
+  }
+  for (const gift of GIFTS) {
+    db.prepare('INSERT INTO erp_gift_records VALUES (?, ?, ?, ?)').run(
+      gift.id, gift.recipient_child_id, gift.given_at, gift.deleted_at,
+    );
+  }
   return {
     port: createSqliteReportDataPort({
       database: db,
       allowedEntityTypes: TYPE_CODES,
-      allowedTables: ['directory_workshops'],
+      allowedTables,
     }),
     close: () => db.close(),
   };
@@ -108,12 +184,18 @@ function makePgPort(): proposed_ReportDataPort {
     if (sql.includes('FROM "directory_workshops"')) {
       return { rows: WORKSHOPS };
     }
+    if (sql.includes('FROM "erp_employee_children"')) {
+      return { rows: CHILDREN };
+    }
+    if (sql.includes('FROM "erp_gift_records"')) {
+      return { rows: GIFTS };
+    }
     throw new Error(`неожиданный SQL: ${sql}`);
   };
   return createPostgresReportDataPort({
     query,
     allowedEntityTypes: TYPE_CODES,
-    allowedTables: ['directory_workshops'],
+    allowedTables: ['directory_workshops', 'erp_employee_children', 'erp_gift_records'],
   });
 }
 
@@ -135,6 +217,9 @@ describe('вариант A: один билдер поверх SQLite и Postgre
         [buildOrganizationStructure, { structureKind: 'all', includeInactive: true }],
         [buildToolsInventory, { status: 'all' }],
         [buildServicesPricelist, { onlyLinkedParts: true }],
+        [buildChildrenRoster, { state: 'all' }],
+        [buildPartsCompatibility, undefined],
+        [buildCounterpartiesSummary, { startMs: 500, endMs: 5000 }],
       ] as const;
       for (const [build, filters] of cases) {
         const fromSqlite = await build(sqlite.port, filters);
