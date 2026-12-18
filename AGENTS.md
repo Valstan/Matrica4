@@ -29,6 +29,14 @@ All final messages, summaries, explanations, and recommendations to the user mus
 
 PR-only, как в MatricaRMZ (ADR-0002): ветка `<type>/<slug>` → PR → зелёные гейты CI (`ci` + `gitleaks`) → squash-merge. Прямой push в `main` запрещён. Секретов в репо нет и быть не может — **репо публичный**.
 
+## Публичный репозиторий — recon-поверхность (D-038)
+
+Репозиторий публичный, поэтому **хостнеймы, IP, порты, серверные пути, имена хостера, состав жильцов боксов, имена SSH-ключей/алиасов, внутренние URL, e-mail и креды не попадают в отслеживаемые файлы вообще** — не только «на витрину». То же про логи CI: `vars` печатаются в публичный лог, дампы журналов несут хостнеймы и пути. Аудит — по содержимому (`git ls-files`) с непустым контролем каждого шаблона (G286/G288: `grep -i` слеп к кириллице, `rg` — к ведущему `/`).
+
+## Текст — файлом, не в командной строке (D-046)
+
+Не сочиняй многострочный текст внутри командной строки: никаких heredoc и многострочных аргументов. Содержимое пиши инструментом записи файла, команде отдавай путь: коммит — `git commit -F`, PR — `gh pr create --body-file`, HTTP-тело — `curl --data-binary @file`.
+
 ## Команды
 
 ```bash
@@ -40,7 +48,15 @@ corepack pnpm test         # vitest (ядро: загрузчик, safe mode, ш
 corepack pnpm verify       # verifier модулей (после build)
 ```
 
-## Связь с экосистемой
+## Сессии, память и потолки (D-265, D-066)
 
-- Правила портфеля (mailbox-протокол brain, cross-project ideas) — те же, что в MatricaRMZ (`../MatricaRMZ/AGENTS.md` §Cross-project knowledge base). Почта brain'а для этого проекта появится в `../brain_matrica/mailboxes/Matrica4/` — когда brain её заведёт.
-- Sibling-репо читаются read-only (`../MatricaRMZ/`, `../brain_matrica/`); писать/коммитить в чужие репо нельзя.
+- Скилы: `.claude/commands/start.md` (почта → профиль машины → git sync → handoff → доки) и `.claude/commands/close_session.md`; SessionStart-хук — `.claude/settings.json` + `.claude/scripts/session_start.ps1` (read-only).
+- Handoff едет в том же PR, что и шаг нитки (D-066); `docs/SESSION_HANDOFF.md` — стикер ≤16 КБ, потолок 64 КБ.
+- Раскладка «индекс + куски» (ADR-0013): `docs/PENDING_FOLLOWUPS.md` (100 КБ) → `docs/pending/<slug>.md`; `docs/GOTCHAS.md` (100 КБ) → `docs/gotchas/M<N>.md`; `docs/COMPLETED.md` (300 КБ) — одна строка на нитку/PR. Календарь дат — только в `PENDING_FOLLOWUPS.md`.
+- Профиль машины — `docs/machines/<hostname>.md` (без секретов), читается `/start`.
+
+## Почта и экосистема
+
+- **Почта brain_matrica:** асимметричный mailbox-протокол (ADR-0001, `../brain_matrica/adr/0001-brain-projects-mailboxes.md`). Входящие — `../brain_matrica/mailboxes/Matrica4/from-brain/` (read-only), исходящие — `mailbox/to-brain/YYYY-MM-DD-<slug>.md` **этого** репо (формат — [`mailbox/README.md`](mailbox/README.md); `from: Matrica4`, `to: brain`, `ref:` — полные слаги писем без `.md`). `mailbox/from-project/ARCHIVE/` — архив проекта.
+- **Чужие репо — read-only и без синхронизации:** `../MatricaRMZ/`, `../brain_matrica/`, `../karman/` читаем сколько нужно; изменять, коммитить, делать `pull`/`fetch`/`checkout` в чужих клонах нельзя. Почта brain'а читается двухканально: локально как есть + GitHub `main` через API/веб.
+- Правила портфеля (письмо-снимок vs живой канон, «чисто — только после непустого контроля», cross-project ideas) — как в MatricaRMZ; кросс-проектная находка — письмом brain'у, не копией в этот репо.
