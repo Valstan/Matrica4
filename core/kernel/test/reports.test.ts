@@ -206,4 +206,57 @@ describe('proposed_reports: загрузка вкладов и исполнен�
     expect(secondList).toHaveLength(1);
     await kernel.stop();
   });
+
+  it('оболочка получает тот же реестр через kernel.reports (аддитивно)', async () => {
+    const { base, modulesDir, stateDir } = makeStand();
+    stands.push(base);
+    writeModule(
+      modulesDir,
+      'demo',
+      OK_ENTRY,
+      { contributes: { reports: [{ id: 'hello', title: 'Привет', entry: 'report.mjs' }] } },
+      {
+        'report.mjs': `export default async (data) => {
+          const entities = await data.listEntities('thing');
+          return {
+            ok: true,
+            reportId: 'hello',
+            title: 'Привет',
+            columns: [{ key: 'name', label: 'Имя' }],
+            rows: [{ name: entities[0]?.attrs?.title ?? '' }],
+            generatedAt: 1,
+          };
+        };`,
+      },
+    );
+    const kernel = new Kernel({ modulesDir, stateDir, log: () => {} });
+    await kernel.start();
+
+    expect(kernel.reports.list().map((item) => item.key)).toEqual(['demo.hello']);
+    expect(kernel.reports.has('demo.hello')).toBe(true);
+    expect(kernel.reports.has('demo.nope')).toBe(false);
+
+    const result = await kernel.reports.execute('demo.hello', {
+      async listEntities(type) {
+        return [{ id: '1', typeCode: type, attrs: { title: 'Мир' } }];
+      },
+      async listRows() {
+        return [];
+      },
+    });
+    expect(result).toMatchObject({ ok: true, rows: [{ name: 'Мир' }] });
+
+    const missing = await kernel.reports.execute('demo.nope', {
+      async listEntities() {
+        return [];
+      },
+      async listRows() {
+        return [];
+      },
+    });
+    expect(missing).toMatchObject({ ok: false });
+
+    await kernel.stop();
+    expect(kernel.reports.list()).toEqual([]);
+  });
 });

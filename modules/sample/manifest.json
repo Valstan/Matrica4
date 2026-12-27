@@ -2,8 +2,12 @@
   "name": "sample",
   "version": "0.1.0",
   "title": "Образец модуля",
-  "coreApi": "0.1.0",
+  "coreApi": "0.3.0",
   "entry": "dist/index.js",
+  "proposedApis": [
+    "proposed_PageProvider",
+    "proposed_PageView"
+  ],
   "contributes": {
     "menu": [{ "id": "sample-menu", "title": "Образец", "pageId": "sample-page", "order": 100 }],
     "pages": [{ "id": "sample-page", "title": "Страница-образец", "entry": "dist/pages/hello.js" }],

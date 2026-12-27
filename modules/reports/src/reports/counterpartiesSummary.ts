@@ -16,7 +16,8 @@ import {
   normalizeText,
   readPeriod,
 } from './shared.js';
-import { UNKNOWN_COUNTERPARTY_LABEL, loadCounterparties } from './counterpartyOptions.js';
+import { UNKNOWN_COUNTERPARTY_LABEL } from './counterpartyOptions.js';
+import { loadStrictContracts, loadStrictCounterparties } from './strictContracts.js';
 
 /**
  * Отчёт «Контрагенты: сводка по контрактам» (перенос `counterparties_summary` v3):
@@ -49,10 +50,11 @@ interface CounterpartyAcc {
 const buildCounterpartiesSummary: proposed_ReportBuilder = async (data, filters) => {
   const period = readPeriod(filters);
   const counterpartyFilter = asStringArray(filters?.counterpartyIds);
+  // Договоры и контрагенты — строгие таблицы; двигатели остаются на EAV до B4/B5 в v3.
   const [engines, contracts, counterparties] = await Promise.all([
     data.listEntities('engine'),
-    data.listEntities('contract'),
-    loadCounterparties(data),
+    loadStrictContracts(data),
+    loadStrictCounterparties(data),
   ]);
 
   const progressByContract = new Map<string, { sum: number; count: number }>();

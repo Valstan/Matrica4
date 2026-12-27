@@ -2,9 +2,14 @@
   "name": "reports",
   "version": "0.1.0",
   "title": "Отчёты",
-  "coreApi": "0.2.0",
+  "coreApi": "0.3.0",
   "entry": "dist/index.js",
   "proposedApis": [
+    "proposed_PageBlock",
+    "proposed_PageContext",
+    "proposed_PageProvider",
+    "proposed_PageStatItem",
+    "proposed_PageView",
     "proposed_ReportBuilder",
     "proposed_ReportCellValue",
     "proposed_ReportColumn",
@@ -19,6 +24,14 @@
     "proposed_reports"
   ],
   "contributes": {
+    "menu": [
+      { "id": "reports-overview", "title": "Сводка", "pageId": "overview", "order": 10 },
+      { "id": "reports-deadlines", "title": "Сроки договоров", "pageId": "deadlines", "order": 20 }
+    ],
+    "pages": [
+      { "id": "overview", "title": "Сводка по заводу", "entry": "dist/pages/overview.js" },
+      { "id": "deadlines", "title": "Сроки и риски по договорам", "entry": "dist/pages/deadlines.js" }
+    ],
     "reports": [
       {
         "id": "employees_roster",
@@ -74,6 +87,31 @@
         "id": "contracts_requisites",
         "title": "Контракты: реквизиты для бухгалтерии",
         "entry": "dist/reports/contractsRequisites.js"
+      },
+      {
+        "id": "contracts_payments",
+        "title": "Платежи по договорам",
+        "entry": "dist/reports/contractsPayments.js"
+      },
+      {
+        "id": "engine_flow_by_counterparty",
+        "title": "Движение двигателей по заказчикам",
+        "entry": "dist/reports/engineFlowByCounterparty.js"
+      },
+      {
+        "id": "workshop_throughput",
+        "title": "Выработка цехов",
+        "entry": "dist/reports/workshopThroughput.js"
+      },
+      {
+        "id": "defect_returns_summary",
+        "title": "Сводка возвратов брака из сборки",
+        "entry": "dist/reports/defectReturnsSummary.js"
+      },
+      {
+        "id": "movement_integrity_audit",
+        "title": "Проверка целостности журнала движений",
+        "entry": "dist/reports/movementIntegrityAudit.js"
       }
     ]
   }

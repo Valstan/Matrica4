@@ -17,7 +17,7 @@ import {
   normalizeText,
   readPeriod,
 } from './shared.js';
-import { loadCounterparties } from './counterpartyOptions.js';
+import { loadStrictContracts, loadStrictCounterparties } from './strictContracts.js';
 import { contractLabelOf } from './contractHelpers.js';
 
 /**
@@ -48,9 +48,10 @@ const buildContractsRequisites: proposed_ReportBuilder = async (data, filters) =
   const igkState = normalizeText(filters?.igkState, 'all');
   const separateAccountState = normalizeText(filters?.separateAccountState, 'all');
 
+  // Договоры и контрагенты — строгие таблицы v3.
   const [contracts, counterparties] = await Promise.all([
-    data.listEntities('contract'),
-    loadCounterparties(data),
+    loadStrictContracts(data),
+    loadStrictCounterparties(data),
   ]);
   const contractLabels = new Map(
     contracts.map((contract) => [contract.id, contractLabelOf(contract.attrs)] as const),

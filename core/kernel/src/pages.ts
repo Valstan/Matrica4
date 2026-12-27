@@ -1,0 +1,145 @@
+import { existsSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type {
+  PageContribution,
+  proposed_PageContext,
+  proposed_PageDescriptor,
+  proposed_PageProvider,
+  proposed_PageRegistry,
+  proposed_PageResult,
+  proposed_PageView,
+} from '@matrica4/contract';
+
+/**
+ * Реестр страниц ядра (proposed_*-расширение Ф1.5).
+ *
+ * Ядро загружает entry из `contributes.pages` активных модулей (default обязан
+ * быть функцией-провайдером) и отдаёт модулям и оболочкам read-only фасад
+ * `proposed_PageRegistry`. Регистрация и выгрузка — внутренние операции ядра;
+ * падение провайдера возвращается как `{ ok: false, error }` и ядро не роняет.
+ */
+
+interface LoadedPage {
+  descriptor: proposed_PageDescriptor;
+  provide: proposed_PageProvider;
+}
+
+/** Проверка формы описания страницы, которое вернул модуль. */
+function normalizeView(key: string, raw: unknown): proposed_PageResult {
+  if (typeof raw !== 'object' || raw === null) {
+    return { ok: false, error: `страница ${key} вернула не объект` };
+  }
+  const view = raw as Record<string, unknown>;
+  if (typeof view.title !== 'string' || view.title.length === 0) {
+    return { ok: false, error: `страница ${key} вернула описание без title` };
+  }
+  if (!Array.isArray(view.blocks)) {
+    return { ok: false, error: `страница ${key} вернула описание без массива blocks` };
+  }
+  for (const [index, block] of view.blocks.entries()) {
+    if (typeof block !== 'object' || block === null) {
+      return { ok: false, error: `страница ${key}: blocks[${index}] не объект` };
+    }
+    const kind = (block as Record<string, unknown>).kind;
+    if (
+      kind !== 'text' &&
+      kind !== 'report' &&
+      kind !== 'table' &&
+      kind !== 'stats' &&
+      kind !== 'links'
+    ) {
+      return { ok: false, error: `страница ${key}: неизвестный вид блока blocks[${index}]` };
+    }
+  }
+  return { ok: true, view: raw as proposed_PageView };
+}
+
+export class PageHub {
+  private readonly entries = new Map<string, LoadedPage>();
+
+  /** Read-only фасад для `ModuleContext.proposed_pages` и оболочек. */
+  readonly api: proposed_PageRegistry;
+
+  constructor() {
+    this.api = Object.freeze({
+      list: () => this.list(),
+      has: (key: string) => this.entries.has(key),
+      execute: (key: string, ctx: proposed_PageContext) => this.execute(key, ctx),
+    });
+  }
+
+  list(): readonly proposed_PageDescriptor[] {
+    const descriptors = [...this.entries.values()]
+      .map((entry) => entry.descriptor)
+      .sort((a, b) => a.key.localeCompare(b.key));
+    return Object.freeze(descriptors);
+  }
+
+  /**
+   * Атомарная загрузка страниц модуля: сначала импортируются и проверяются
+   * ВСЕ entry, и только потом регистрируются. Ошибка любого entry не оставляет
+   * модуль наполовину зарегистрированным.
+   */
+  async loadModule(
+    moduleName: string,
+    moduleDir: string,
+    contributions: readonly PageContribution[],
+    log: (line: string) => void,
+  ): Promise<void> {
+    const moduleRoot = resolve(moduleDir);
+    const loaded: LoadedPage[] = [];
+    for (const contribution of contributions) {
+      const entryPath = resolve(moduleDir, contribution.entry);
+      if (!entryPath.startsWith(moduleRoot + sep)) {
+        throw new Error(
+          `страница ${contribution.id}: entry ${contribution.entry} выходит за каталог модуля`,
+        );
+      }
+      if (!existsSync(entryPath)) {
+        throw new Error(`страница ${contribution.id}: entry ${contribution.entry} не найден`);
+      }
+      const imported = (await import(pathToFileURL(entryPath).href)) as { default?: unknown };
+      if (typeof imported.default !== 'function') {
+        throw new Error(
+          `страница ${contribution.id}: entry ${contribution.entry} не экспортирует default-функцию провайдера`,
+        );
+      }
+      loaded.push({
+        descriptor: Object.freeze({
+          key: `${moduleName}.${contribution.id}`,
+          module: moduleName,
+          pageId: contribution.id,
+          title: contribution.title,
+        }),
+        provide: imported.default as proposed_PageProvider,
+      });
+    }
+    for (const entry of loaded) {
+      this.entries.set(entry.descriptor.key, entry);
+      log(`[kernel] страница ${entry.descriptor.key} загружена из модуля ${moduleName}`);
+    }
+  }
+
+  /** Снимает все страницы модуля (после падения активации или при stop). */
+  removeModule(moduleName: string): void {
+    for (const [key, entry] of this.entries) {
+      if (entry.descriptor.module === moduleName) this.entries.delete(key);
+    }
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+
+  private async execute(key: string, ctx: proposed_PageContext): Promise<proposed_PageResult> {
+    const entry = this.entries.get(key);
+    if (!entry) return { ok: false, error: `страница ${key} не найдена` };
+    try {
+      const raw: unknown = await entry.provide(ctx);
+      return normalizeView(key, raw);
+    } catch (err) {
+      return { ok: false, error: `страница ${key} упала: ${String(err)}` };
+    }
+  }
+}

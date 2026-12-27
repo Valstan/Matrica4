@@ -6,3 +6,5 @@ dist/
 *.log
 .DS_Store
 .claude/settings.local.json
+# Локальный стенд разработки: демо-база и состояние ядра (данные не коммитятся)
+.local/
