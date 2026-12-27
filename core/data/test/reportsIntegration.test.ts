@@ -13,6 +13,8 @@ import buildCounterpartiesSummary from '../../../modules/reports/dist/reports/co
 import buildContractsFinance from '../../../modules/reports/dist/reports/contractsFinance.js';
 import buildContractsDeadlines from '../../../modules/reports/dist/reports/contractsDeadlines.js';
 import buildContractsRequisites from '../../../modules/reports/dist/reports/contractsRequisites.js';
+import buildContractsPayments from '../../../modules/reports/dist/reports/contractsPayments.js';
+import buildEngineFlowByCounterparty from '../../../modules/reports/dist/reports/engineFlowByCounterparty.js';
 
 /**
  * Интеграция варианта A: один и тот же билдер модуля отчётов исполняется над
@@ -106,6 +108,67 @@ const WORKSHOPS = [
   { id: 'w-1', code: 'W-1', name: 'Цех 1', is_active: 1, display_order: 1, deleted_at: null },
 ];
 
+// Строгие таблицы договоров, контрагентов и платежей (форма v3: 0084 + 0104).
+const CONTRACTS = [
+  {
+    id: 'c-1',
+    number: 'Д-1',
+    internal_number: 'ВН-1',
+    signed_at: 1000,
+    due_at: null,
+    customer_id: 'cp-1',
+    goz_igk: 'ИГК-1',
+    goz_separate_account_number: '',
+    sections_json: JSON.stringify({
+      primary: {
+        number: 'Д-1',
+        signedAt: 1000,
+        customerId: 'cp-1',
+        engineBrands: [{ qty: 1, unitPrice: 1000 }],
+        parts: [],
+      },
+      addons: [],
+    }),
+    deleted_at: null,
+  },
+];
+
+const COUNTERPARTIES = [
+  { id: 'cp-1', name: 'ООО Ромашка', inn: '7700000000', deleted_at: null },
+];
+
+const PAYMENT_SLOTS = [
+  {
+    id: 's-1',
+    contract_id: 'c-1',
+    section_key: 'primary',
+    engine_brand_id: 'b-1',
+    engine_id: null,
+    contract_price_kop: 100000,
+    deleted_at: null,
+  },
+];
+
+const PAYMENTS = [
+  {
+    id: 'p-1',
+    slot_id: 's-1',
+    date: '2026-01-10',
+    amount_kop: 50000,
+    kind: 'advance',
+    note: '',
+    countdown_start: 1,
+    deleted_at: null,
+  },
+];
+
+const STRICT_TABLES = [
+  'erp_contracts',
+  'erp_counterparties',
+  'erp_contract_payment_slots',
+  'erp_contract_payments',
+];
+
 function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } {
   const db = new DatabaseSync(':memory:');
   db.exec(`
@@ -116,6 +179,24 @@ function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } 
     CREATE TABLE directory_workshops (id TEXT PRIMARY KEY, code TEXT, name TEXT, is_active INTEGER, display_order INTEGER, deleted_at INTEGER);
     CREATE TABLE erp_employee_children (id TEXT PRIMARY KEY, employee_id TEXT, full_name TEXT, birth_date INTEGER, gender TEXT, tags_json TEXT, deleted_at INTEGER);
     CREATE TABLE erp_gift_records (id TEXT PRIMARY KEY, recipient_child_id TEXT, given_at INTEGER, deleted_at INTEGER);
+    CREATE TABLE erp_counterparties (
+      id TEXT PRIMARY KEY, name TEXT, short_name TEXT, inn TEXT, kpp TEXT,
+      address TEXT, email TEXT, phone TEXT, engine_kind TEXT, deleted_at INTEGER
+    );
+    CREATE TABLE erp_contracts (
+      id TEXT PRIMARY KEY, number TEXT, internal_number TEXT, goz_name TEXT, goz_igk TEXT,
+      goz_separate_account_number TEXT, goz_separate_account_bank TEXT, goz_separate_account TEXT,
+      signed_at INTEGER, due_at INTEGER, customer_id TEXT, comment TEXT,
+      sections_json TEXT, execution_parts_json TEXT, payments_json TEXT, deleted_at INTEGER
+    );
+    CREATE TABLE erp_contract_payment_slots (
+      id TEXT PRIMARY KEY, contract_id TEXT, section_key TEXT, engine_brand_id TEXT,
+      engine_id TEXT, contract_price_kop INTEGER, deleted_at INTEGER
+    );
+    CREATE TABLE erp_contract_payments (
+      id TEXT PRIMARY KEY, slot_id TEXT, date TEXT, amount_kop INTEGER,
+      kind TEXT, note TEXT, countdown_start INTEGER, deleted_at INTEGER
+    );
   `);
   const entitiesByType: Record<string, string[]> = {
     employee: ['e-1', 'e-2'],
@@ -158,7 +239,87 @@ function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } 
       workshop.id, workshop.code, workshop.name, workshop.is_active, workshop.display_order, workshop.deleted_at,
     );
   }
-  const allowedTables = ['directory_workshops', 'erp_employee_children', 'erp_gift_records'];
+  const allowedTables = [
+    'directory_workshops',
+    'erp_employee_children',
+    'erp_gift_records',
+    ...STRICT_TABLES,
+  ];
+  for (const counterparty of COUNTERPARTIES) {
+    db.prepare(
+      'INSERT INTO erp_counterparties (id, name, short_name, inn, kpp, address, email, phone, engine_kind, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      counterparty.id,
+      counterparty.name,
+      null,
+      counterparty.inn,
+      null,
+      null,
+      null,
+      null,
+      null,
+      counterparty.deleted_at,
+    );
+  }
+  for (const contract of CONTRACTS) {
+    db.prepare(
+      `INSERT INTO erp_contracts (
+        id, number, internal_number, goz_name, goz_igk,
+        goz_separate_account_number, goz_separate_account_bank, goz_separate_account,
+        signed_at, due_at, customer_id, comment,
+        sections_json, execution_parts_json, payments_json, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      contract.id,
+      contract.number,
+      contract.internal_number,
+      null,
+      contract.goz_igk,
+      contract.goz_separate_account_number,
+      null,
+      null,
+      contract.signed_at,
+      contract.due_at,
+      contract.customer_id,
+      null,
+      contract.sections_json,
+      null,
+      null,
+      contract.deleted_at,
+    );
+  }
+  for (const slot of PAYMENT_SLOTS) {
+    db.prepare(
+      `INSERT INTO erp_contract_payment_slots (
+        id, contract_id, section_key, engine_brand_id, engine_id, contract_price_kop, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      slot.id,
+      slot.contract_id,
+      slot.section_key,
+      slot.engine_brand_id,
+      slot.engine_id,
+      slot.contract_price_kop,
+      slot.deleted_at,
+    );
+  }
+  for (const payment of PAYMENTS) {
+    db.prepare(
+      `INSERT INTO erp_contract_payments (
+        id, slot_id, date, amount_kop, kind, note, countdown_start, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      payment.id,
+      payment.slot_id,
+      payment.date,
+      payment.amount_kop,
+      payment.kind,
+      payment.note,
+      payment.countdown_start,
+      payment.deleted_at,
+    );
+  }
+
   for (const child of CHILDREN) {
     db.prepare('INSERT INTO erp_employee_children VALUES (?, ?, ?, ?, ?, ?, ?)').run(
       child.id, child.employee_id, child.full_name, child.birth_date, child.gender, child.tags_json, child.deleted_at,
@@ -193,12 +354,29 @@ function makePgPort(): proposed_ReportDataPort {
     if (sql.includes('FROM "erp_gift_records"')) {
       return { rows: GIFTS };
     }
+    if (sql.includes('FROM "erp_contracts"')) {
+      return { rows: CONTRACTS };
+    }
+    if (sql.includes('FROM "erp_counterparties"')) {
+      return { rows: COUNTERPARTIES };
+    }
+    if (sql.includes('FROM "erp_contract_payment_slots"')) {
+      return { rows: PAYMENT_SLOTS };
+    }
+    if (sql.includes('FROM "erp_contract_payments"')) {
+      return { rows: PAYMENTS };
+    }
     throw new Error(`неожиданный SQL: ${sql}`);
   };
   return createPostgresReportDataPort({
     query,
     allowedEntityTypes: TYPE_CODES,
-    allowedTables: ['directory_workshops', 'erp_employee_children', 'erp_gift_records'],
+    allowedTables: [
+      'directory_workshops',
+      'erp_employee_children',
+      'erp_gift_records',
+      ...STRICT_TABLES,
+    ],
   });
 }
 
@@ -226,6 +404,8 @@ describe('вариант A: один билдер поверх SQLite и Postgre
         [buildContractsFinance, { startMs: 500, endMs: 5000 }],
         [buildContractsDeadlines, { startMs: 500, endMs: 5000 }],
         [buildContractsRequisites, { startMs: 500, endMs: 5000 }],
+        [buildContractsPayments, undefined],
+        [buildEngineFlowByCounterparty, undefined],
       ] as const;
       for (const [build, filters] of cases) {
         const fromSqlite = await build(sqlite.port, filters);

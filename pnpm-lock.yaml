@@ -21,6 +21,31 @@ importers:
         specifier: ^8.19.0
         version: 8.67.0(eslint@9.39.5)(typescript@5.9.3)
 
+  apps/dev-host:
+    dependencies:
+      '@matrica4/contract':
+        specifier: workspace:*
+        version: link:../../core/contract
+      '@matrica4/data':
+        specifier: workspace:*
+        version: link:../../core/data
+      '@matrica4/kernel':
+        specifier: workspace:*
+        version: link:../../core/kernel
+      '@matrica4/ui-shell':
+        specifier: workspace:*
+        version: link:../../core/ui-shell
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.13.3
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7(@types/node@24.13.3)
+
   core/contract:
     devDependencies:
       typescript:
@@ -52,6 +77,19 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.13.3
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7(@types/node@24.13.3)
+
+  core/ui-shell:
+    dependencies:
+      '@matrica4/contract':
+        specifier: workspace:*
+        version: link:../contract
+    devDependencies:
       typescript:
         specifier: ^5.7.2
         version: 5.9.3

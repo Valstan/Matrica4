@@ -18,7 +18,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Текущая версия API ядра (semver `major.minor.patch`). Только растёт. */
-export const CORE_API_VERSION = '0.2.0';
+export const CORE_API_VERSION = '0.3.0';
 
 /**
  * Сравнение semver-версий контракта: -1 | 0 | 1.
@@ -58,7 +58,11 @@ export interface MenuContribution {
 export interface PageContribution {
   id: string;
   title: string;
-  /** Путь до реализации страницы относительно корня модуля (существование проверяет verifier). */
+  /**
+   * Путь до реализации страницы относительно корня модуля (существование
+   * проверяет verifier). С Ф1.5 default-экспорт файла — `proposed_PageProvider`:
+   * модуль возвращает описание страницы, оболочка рендерит его сама.
+   */
   entry: string;
 }
 
@@ -336,6 +340,26 @@ export interface proposed_ReportDataPort {
 /** Параметры фильтрации отчёта (форма — у конкретного отчёта). */
 export type proposed_ReportFilters = Readonly<Record<string, unknown>>;
 
+/**
+ * Раскладка печатной формы отчёта (перенос `ReportPrintLayout` v3).
+ *
+ * Отчёт — это данные; раскладка говорит рендереру, как их печатать:
+ * базовый/заголовочный кегль, скрытые колонки и кегль по конкретным колонкам.
+ * `sections` — включение необязательных блоков печати по ключам отчёта.
+ */
+export interface proposed_ReportPrintLayout {
+  /** Базовый кегль, px. */
+  basePx: number;
+  /** Кегль заголовка, px. */
+  headerPx: number;
+  /** Ключи колонок, которые не печатаются (иерархия держится на обязательных). */
+  hidden: readonly string[];
+  /** Кегль по ключам колонок (переопределяет `basePx`). */
+  fontPx: Readonly<Record<string, number>>;
+  /** Включённость необязательных блоков печати по ключам отчёта. */
+  sections?: Readonly<Record<string, boolean>>;
+}
+
 /** Успешный результат построения отчёта. */
 export interface proposed_ReportSuccess {
   ok: true;
@@ -346,6 +370,10 @@ export interface proposed_ReportSuccess {
   columns: readonly proposed_ReportColumn[];
   rows: readonly proposed_ReportRow[];
   totals?: proposed_ReportTotals;
+  /** Раскладка печати; отсутствует — рендерер берёт свою по умолчанию. */
+  printLayout?: proposed_ReportPrintLayout;
+  /** Сноски под таблицей (методика расчёта, оговорки). */
+  footerNotes?: readonly string[];
   generatedAt: number;
 }
 
@@ -440,6 +468,11 @@ export interface ModuleContext {
    * `contributes.reports`. Есть у активного модуля; проверяй наличие.
    */
   readonly proposed_reports?: proposed_ReportRegistry;
+  /**
+   * proposed_*-расширение Ф1.5: реестр декларативных страниц, загруженных
+   * ядром из `contributes.pages`. Есть у активного модуля; проверяй наличие.
+   */
+  readonly proposed_pages?: proposed_PageRegistry;
 }
 
 /** Что модуль возвращает из activate(). Всё опционально. */
@@ -455,3 +488,107 @@ export interface ModuleInstance {
  * Бросок из activate НЕ роняет ядро: модуль помечается failed (safe mode).
  */
 export type ModuleActivate = (ctx: ModuleContext) => ModuleInstance | Promise<ModuleInstance>;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// proposed_* (Ф1.5 — UI-ядро: декларативные страницы)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Модуль НЕ рисует интерфейс: он возвращает описание страницы
+// (`proposed_PageView`), а оболочка (`core/ui-shell`) рендерит его сама.
+// Блок `report` ссылается на отчёт по ключу — исполняет его оболочка.
+
+/** Колонка таблицы страницы — та же форма, что у отчёта. */
+export interface proposed_PageColumn {
+  key: string;
+  label: string;
+  kind?: 'text' | 'number' | 'date' | 'datetime';
+  align?: 'left' | 'right';
+}
+
+export interface proposed_PageTextBlock {
+  kind: 'text';
+  text: string;
+}
+
+/** Встроенный отчёт: оболочка исполняет его через реестр отчётов ядра. */
+export interface proposed_PageReportBlock {
+  kind: 'report';
+  /** Глобальный ключ отчёта `<module>.<id>`. */
+  reportKey: string;
+  filters?: proposed_ReportFilters;
+  title?: string;
+}
+
+export interface proposed_PageTableBlock {
+  kind: 'table';
+  title?: string;
+  columns: readonly proposed_PageColumn[];
+  rows: readonly proposed_ReportRow[];
+}
+
+export interface proposed_PageStatItem {
+  label: string;
+  value: proposed_ReportCellValue;
+}
+
+export interface proposed_PageStatsBlock {
+  kind: 'stats';
+  title?: string;
+  items: readonly proposed_PageStatItem[];
+}
+
+export interface proposed_PageLink {
+  title: string;
+  /** Глобальный ключ страницы `<module>.<id>`. */
+  pageKey: string;
+}
+
+export interface proposed_PageLinksBlock {
+  kind: 'links';
+  title?: string;
+  items: readonly proposed_PageLink[];
+}
+
+export type proposed_PageBlock =
+  | proposed_PageTextBlock
+  | proposed_PageReportBlock
+  | proposed_PageTableBlock
+  | proposed_PageStatsBlock
+  | proposed_PageLinksBlock;
+
+/** Описание страницы: заголовок и блоки. Никакой разметки и никакого HTML. */
+export interface proposed_PageView {
+  title: string;
+  subtitle?: string;
+  blocks: readonly proposed_PageBlock[];
+}
+
+export interface proposed_PageDescriptor {
+  /** Глобальный ключ `<module>.<id>`. */
+  key: string;
+  module: string;
+  pageId: string;
+  title: string;
+}
+
+/** Что получает провайдер страницы: read-only порт данных и параметры запроса. */
+export interface proposed_PageContext {
+  data: proposed_ReportDataPort;
+  params: Readonly<Record<string, string>>;
+}
+
+/** Сигнатура entry страницы (default-экспорт из `PageContribution.entry`). */
+export type proposed_PageProvider = (
+  ctx: proposed_PageContext,
+) => proposed_PageView | Promise<proposed_PageView>;
+
+export type proposed_PageResult =
+  | { ok: true; view: proposed_PageView }
+  | { ok: false; error: string };
+
+/** Реестр страниц активных модулей (read-only фасад для модулей и оболочек). */
+export interface proposed_PageRegistry {
+  list(): readonly proposed_PageDescriptor[];
+  has(key: string): boolean;
+  execute(key: string, ctx: proposed_PageContext): Promise<proposed_PageResult>;
+}

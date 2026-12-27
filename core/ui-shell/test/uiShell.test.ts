@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  ModuleManifest,
+  proposed_PageView,
+  proposed_ReportResult,
+  proposed_ReportSuccess,
+} from '@matrica4/contract';
+import {
+  buildPageMenuGroups,
+  collectPageReports,
+  escapeHtml,
+  formatCell,
+  renderDocument,
+  renderPageBody,
+  renderPageDocument,
+  renderReportResult,
+  renderTable,
+} from '../src/index.js';
+
+/**
+ * Ф1.5: оболочка рендерит декларативные страницы модулей и результаты отчётов.
+ */
+
+const REPORT: proposed_ReportSuccess = {
+  ok: true,
+  reportId: 'demo',
+  title: 'Демо-отчёт',
+  subtitle: 'Строк: 1',
+  columns: [
+    { key: 'name', label: 'Имя' },
+    { key: 'amount', label: 'Сумма', kind: 'number', align: 'right' },
+    { key: 'when', label: 'Дата', kind: 'date' },
+  ],
+  rows: [{ name: 'Иванов <И.И.>', amount: 1234.5, when: Date.UTC(2026, 11, 24) }],
+  totals: { rows: 1, amount: 1234.5 },
+  footerNotes: ['Методика: демо.'],
+  generatedAt: 0,
+};
+
+const VIEW: proposed_PageView = {
+  title: 'Сводка',
+  subtitle: 'Страница модуля',
+  blocks: [
+    { kind: 'text', text: 'Первая строка\nВторая строка' },
+    {
+      kind: 'stats',
+      title: 'Показатели',
+      items: [
+        { label: 'Сотрудников', value: 120 },
+        { label: 'Активно', value: true },
+        { label: 'Комментарий', value: 'ок' },
+      ],
+    },
+    { kind: 'table', title: 'Таблица', columns: REPORT.columns, rows: REPORT.rows },
+    { kind: 'links', title: 'Переходы', items: [{ title: 'Сроки', pageKey: 'reports.deadlines' }] },
+    { kind: 'report', reportKey: 'reports.contracts_deadlines', title: 'Сроки договоров' },
+  ],
+};
+
+describe('html-рендер', () => {
+  it('экранирует небезопасные символы', () => {
+    expect(escapeHtml('<a href="x">&\'</a>')).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;');
+  });
+
+  it('форматирует ячейки: даты по kind, числа с разрядами, null — прочерк', () => {
+    expect(formatCell(null, { key: 'a', label: 'A' })).toBe('—');
+    expect(formatCell(true, { key: 'a', label: 'A' })).toBe('Да');
+    expect(formatCell(1234.5, { key: 'a', label: 'A' })).toContain('1');
+    const date = formatCell(Date.UTC(2026, 11, 24), { key: 'a', label: 'A', kind: 'date' });
+    expect(date).toContain('2026');
+  });
+
+  it('таблица: шапка по подписям колонок, значения экранированы', () => {
+    const html = renderTable(REPORT.columns, REPORT.rows);
+    expect(html).toContain('<th class="">Имя</th>');
+    expect(html).toContain('Иванов &lt;И.И.&gt;');
+    expect(html).toContain('<td class="right">');
+    expect(renderTable(REPORT.columns, [])).toContain('Нет строк');
+  });
+
+  it('результат отчёта: итоги, сноски и ошибка', () => {
+    const html = renderReportResult(REPORT);
+    expect(html).toContain('Демо-отчёт');
+    expect(html).toContain('Строк: 1');
+    expect(html).toContain('rows:');
+    expect(html).toContain('Методика: демо.');
+    expect(renderReportResult({ ok: false, error: 'бум' })).toContain('бум');
+    expect(renderReportResult(REPORT, 'Своё название')).toContain('Своё название');
+  });
+
+  it('документ: меню, активный пункт и подпись стенда', () => {
+    const html = renderDocument({
+      documentTitle: 'Матрица 4',
+      note: 'Это не релиз',
+      groups: [
+        { title: 'Отчёты', items: [{ title: 'Список', href: '/r/a', active: true }] },
+        { title: 'Пусто', items: [] },
+      ],
+      body: '<section>тело</section>',
+    });
+    expect(html).toContain('<h1>Матрица 4</h1>');
+    expect(html).toContain('Это не релиз');
+    expect(html).toContain('<a href="/r/a" class="active">Список</a>');
+    expect(html).not.toContain('Пусто');
+  });
+});
+
+describe('страницы модулей', () => {
+  it('рендерит все виды блоков', () => {
+    const reports = new Map<string, proposed_ReportResult>([
+      ['reports.contracts_deadlines\u0000null', REPORT],
+    ]);
+    const html = renderPageBody(VIEW, { reports, pageHref: (key) => `/p/${key}` });
+    expect(html).toContain('<h2 class="report">Сводка</h2>');
+    expect(html).toContain('Страница модуля');
+    expect(html).toContain('Первая строка\nВторая строка');
+    expect(html).toContain('<span class="value">120</span>');
+    expect(html).toContain('<span class="value">Да</span>');
+    expect(html).toContain('<a href="/p/reports.deadlines">Сроки</a>');
+    expect(html).toContain('Сроки договоров');
+  });
+
+  it('блок отчёта без результата — понятная ошибка, а не падение', () => {
+    const html = renderPageBody(VIEW, { reports: new Map(), pageHref: (key) => `/p/${key}` });
+    expect(html).toContain('не был исполнен оболочкой');
+  });
+
+  it('collectPageReports исполняет отчёты один раз на ключ+фильтры и изолирует падения', async () => {
+    const calls: string[] = [];
+    const view: proposed_PageView = {
+      title: 'Страница',
+      blocks: [
+        { kind: 'report', reportKey: 'a.one' },
+        { kind: 'report', reportKey: 'a.one' },
+        { kind: 'report', reportKey: 'a.one', filters: { status: 'active' } },
+        { kind: 'report', reportKey: 'a.boom' },
+        { kind: 'text', text: 'без отчётов' },
+      ],
+    };
+    const collected = await collectPageReports(view, async (key, filters) => {
+      calls.push(`${key}:${JSON.stringify(filters ?? null)}`);
+      if (key === 'a.boom') throw new Error('бум');
+      return REPORT;
+    });
+    expect(calls).toEqual(['a.one:null', 'a.one:{"status":"active"}', 'a.boom:null']);
+    expect(collected.size).toBe(3);
+    const boom = [...collected.values()].at(-1);
+    expect(boom).toMatchObject({ ok: false });
+  });
+
+  it('меню: сначала пункты меню по order, затем страницы без пункта', () => {
+    const manifests: ModuleManifest[] = [
+      {
+        name: 'reports',
+        version: '0.1.0',
+        title: 'Отчёты',
+        coreApi: '0.3.0',
+        entry: 'dist/index.js',
+        contributes: {
+          menu: [
+            { id: 'b', title: 'Второй', pageId: 'second', order: 20 },
+            { id: 'a', title: 'Первый', pageId: 'first', order: 10 },
+          ],
+          pages: [
+            { id: 'first', title: 'Первая страница', entry: 'dist/pages/first.js' },
+            { id: 'second', title: 'Вторая страница', entry: 'dist/pages/second.js' },
+            { id: 'orphan', title: 'Сирота', entry: 'dist/pages/orphan.js' },
+          ],
+        },
+      },
+      { name: 'empty', version: '0.1.0', title: 'Пустой', coreApi: '0.3.0', entry: 'dist/index.js' },
+    ];
+    const groups = buildPageMenuGroups({
+      manifests,
+      pageHref: (key) => `/p/${key}`,
+      activeKey: 'reports.second',
+    });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.title).toBe('Отчёты');
+    expect(groups[0]?.items.map((item) => item.title)).toEqual(['Первый', 'Второй', 'Сирота']);
+    expect(groups[0]?.items[1]).toEqual({ title: 'Второй', href: '/p/reports.second', active: true });
+  });
+
+  it('документ страницы собирает меню и тело', () => {
+    const html = renderPageDocument(VIEW, {
+      reports: new Map(),
+      pageHref: (key) => `/p/${key}`,
+      documentTitle: 'Матрица 4 — стенд',
+      note: 'Локальный стенд',
+      groups: [{ title: 'Отчёты', items: [{ title: 'Сводка', href: '/p/reports.overview', active: true }] }],
+    });
+    expect(html).toContain('Локальный стенд');
+    expect(html).toContain('<section>');
+    expect(html).toContain('Сводка');
+  });
+});

@@ -48,6 +48,10 @@ corepack pnpm test         # vitest (ядро: загрузчик, safe mode, ш
 corepack pnpm verify       # verifier модулей (после build)
 ```
 
+## Локальный стенд разработки (не релиз)
+
+`apps/dev-host` — оболочка, чтобы гонять ядро и модули глазами: страницы и отчёты в браузере, CSV, печать, поверх **демо-базы SQLite с выдуманными данными** (`apps/dev-host/src/seed.ts`). Это инструмент разработки: в нём нет и не должно быть релизных механизмов, установщиков, деплоя, авторизации и подключения к прод-БД — гейт поколений на него не распространяется, но и обходить его стенд не может. Адрес, порт и путь к базе — только переменными окружения (D-038); данные стенда в репозиторий не попадают (`.local/` в `.gitignore`). Интерфейс рисует `core/ui-shell` — пакет без Node-зависимостей; модули его не видят (им доступен только контракт), см. [`docs/design/ui-shell.md`](docs/design/ui-shell.md).
+
 ## Сессии, память и потолки (D-265, D-066)
 
 - Скилы: `.claude/commands/start.md` (почта → профиль машины → git sync → handoff → доки) и `.claude/commands/close_session.md`; SessionStart-хук — `.claude/settings.json` + `.claude/scripts/session_start.ps1` (read-only).
@@ -60,3 +64,17 @@ corepack pnpm verify       # verifier модулей (после build)
 - **Почта brain_matrica:** асимметричный mailbox-протокол (ADR-0001, `../brain_matrica/adr/0001-brain-projects-mailboxes.md`). Входящие — `../brain_matrica/mailboxes/Matrica4/from-brain/` (read-only), исходящие — `mailbox/to-brain/YYYY-MM-DD-<slug>.md` **этого** репо (формат — [`mailbox/README.md`](mailbox/README.md); `from: Matrica4`, `to: brain`, `ref:` — полные слаги писем без `.md`). `mailbox/from-project/ARCHIVE/` — архив проекта.
 - **Чужие репо — read-only и без синхронизации:** `../MatricaRMZ/`, `../brain_matrica/`, `../karman/` читаем сколько нужно; изменять, коммитить, делать `pull`/`fetch`/`checkout` в чужих клонах нельзя. Почта brain'а читается двухканально: локально как есть + GitHub `main` через API/веб.
 - Правила портфеля (письмо-снимок vs живой канон, «чисто — только после непустого контроля», cross-project ideas) — как в MatricaRMZ; кросс-проектная находка — письмом brain'у, не копией в этот репо.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues (`gh issue ...`). См. `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Стандартные метки triage: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. См. `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `CONTEXT.md` в корне и ADR в `docs/adr/` (создаются по мере надобности). См. `docs/agents/domain.md`.

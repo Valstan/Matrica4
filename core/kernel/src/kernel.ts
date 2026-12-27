@@ -11,8 +11,11 @@ import {
   type ModuleInstance,
   type ModuleLogger,
   type ModuleManifest,
+  type proposed_PageRegistry,
+  type proposed_ReportRegistry,
 } from '@matrica4/contract';
 import { createEventBus, scopeBusForModule } from './eventBus.js';
+import { PageHub } from './pages.js';
 import { ReportHub } from './reports.js';
 
 export interface KernelOptions {
@@ -74,7 +77,8 @@ export class Kernel {
   /** Отвергнутые до загрузки (битые манифесты, коллизии имён) — отдельно от принятых. */
   private rejected: ModuleReport[] = [];
   private readonly logSink: (line: string) => void;
-  private readonly reports = new ReportHub();
+  private readonly reportHub = new ReportHub();
+  private readonly pageHub = new PageHub();
   private readonly bus = createEventBus((topic, err) => {
     this.logSink(`[kernel] подписчик топика ${topic} бросил: ${String(err)}`);
   });
@@ -87,6 +91,37 @@ export class Kernel {
 
   get events() {
     return this.bus;
+  }
+
+  /**
+   * Read-only реестр отчётов для оболочек (аддитивное расширение Ф1).
+   *
+   * Модули получают тот же фасад через `ctx.proposed_reports`; оболочка
+   * (локальный стенд, будущий веб/десктоп) — через это свойство. Регистрация
+   * и выгрузка остаются внутренними операциями ядра.
+   */
+  get reports(): proposed_ReportRegistry {
+    return this.reportHub.api;
+  }
+
+  /**
+   * Read-only реестр страниц для оболочек (аддитивное расширение Ф1.5).
+   * Модули получают тот же фасад через `ctx.proposed_pages`.
+   */
+  get pages(): proposed_PageRegistry {
+    return this.pageHub.api;
+  }
+
+  /**
+   * Манифесты АКТИВНЫХ модулей — оболочке для меню и навигации.
+   * Отдаются замороженными копиями: оболочка не может повлиять на ядро.
+   */
+  activeManifests(): readonly ModuleManifest[] {
+    return Object.freeze(
+      [...this.modules.values()]
+        .filter((mod) => mod.state === 'active')
+        .map((mod) => deepFreeze(structuredClone(mod.manifest))),
+    );
   }
 
   /**
@@ -215,7 +250,8 @@ export class Kernel {
     // Рестарт после stop(): каждый запуск строит состояние заново.
     this.modules.clear();
     this.rejected = [];
-    this.reports.clear();
+    this.reportHub.clear();
+    this.pageHub.clear();
     const quarantined = this.consumeCrashedModule();
     this.discover();
     const orderedNames = this.order();
@@ -252,10 +288,17 @@ export class Kernel {
         this.writeActivatingMarker(name);
         // Отчёты грузятся до activate и атомарно; падение entry = отказ активации
         // модуля (как бросок из activate), без полузарегистрированных вкладов.
-        await this.reports.loadModule(
+        await this.reportHub.loadModule(
           name,
           mod.dir,
           mod.manifest.contributes?.reports ?? [],
+          (line) => this.logSink(line),
+        );
+        // Страницы — такие же атомарные вклады: грузятся до activate.
+        await this.pageHub.loadModule(
+          name,
+          mod.dir,
+          mod.manifest.contributes?.pages ?? [],
           (line) => this.logSink(line),
         );
         const ctx: ModuleContext = {
@@ -267,7 +310,8 @@ export class Kernel {
             this.logSink(`[kernel] ${name} попытался публиковать в чужой топик ${topic} — отброшено`);
           }),
           log: this.makeLogger(name),
-          proposed_reports: this.reports.api,
+          proposed_reports: this.reportHub.api,
+          proposed_pages: this.pageHub.api,
         };
         const entryUrl = pathToFileURL(entryPath).href;
         const imported = (await import(entryUrl)) as { default?: ModuleActivate };
@@ -278,7 +322,8 @@ export class Kernel {
         mod.state = 'active';
         this.logSink(`[kernel] ${name}@${mod.manifest.version} активирован`);
       } catch (err) {
-        this.reports.removeModule(name);
+        this.reportHub.removeModule(name);
+        this.pageHub.removeModule(name);
         mod.state = 'failed';
         mod.reason = String(err);
         this.logSink(`[kernel] ${name} упал при активации, изолирован: ${String(err)}`);
@@ -324,7 +369,8 @@ export class Kernel {
       mod.reason = 'ядро остановлено';
       delete mod.instance;
     }
-    this.reports.clear();
+    this.reportHub.clear();
+    this.pageHub.clear();
     this.started = false;
   }
 }

@@ -30,86 +30,99 @@ const now = Date.now();
 
 const port = portWith({
   entities: {
-    counterparty: [
-      { id: 'cp1', typeCode: 'counterparty', attrs: { name: 'ООО Ромашка', inn: '7700000000' } },
-    ],
-    customer: [
-      { id: 'cust1', typeCode: 'customer', attrs: { name: 'Заказчик Один' } },
-    ],
-    contract: [
-      {
-        id: 'k1',
-        typeCode: 'contract',
-        attrs: {
-          number: 'Д-1',
-          igk: 'ИГК-1',
-          separate_account: '40702810900000000001',
-          contract_sections: {
-            primary: {
-              number: 'Д-1',
-              signedAt: now - 10 * DAY,
-              dueAt: now + 10 * DAY,
-              internalNumber: 'ВН-1',
-              customerId: 'cp1',
-              kind: 'civil',
-              engineBrands: [{ qty: 2, unitPrice: 1000 }],
-              parts: [{ qty: 1, unitPrice: 500 }],
-            },
-            addons: [
-              {
-                number: 'ДС 1',
-                dueAt: now + 40 * DAY,
-                engineBrands: [{ qty: 1, unitPrice: 1000 }],
-                parts: [],
-              },
-            ],
-          },
-        },
-      },
-      {
-        id: 'k2',
-        typeCode: 'contract',
-        attrs: {
-          number: 'Д-2',
-          date: now - 5 * DAY,
-          due_date: now - 5 * DAY,
-          internal_number: 'ВН-2',
-          customer_id: 'cust1',
-          engine_count_total: 2,
-        },
-      },
-      {
-        id: 'k3',
-        typeCode: 'contract',
-        attrs: {
-          number: 'Д-3',
-          igk: 'ИГК-3',
-          contract_sections: {
-            primary: {
-              number: 'Д-3',
-              signedAt: now - 100 * DAY,
-              dueAt: now - 1 * DAY,
-              internalNumber: 'ВН-3',
-              customerId: 'cp1',
-              kind: 'military',
-              engineBrands: [{ qty: 1, unitPrice: 100 }],
-              parts: [],
-            },
-            addons: [],
-          },
-        },
-      },
-      {
-        id: 'k4',
-        typeCode: 'contract',
-        attrs: { number: 'Д-4' },
-      },
-    ],
     engine: [
       { id: 'e1', typeCode: 'engine', attrs: { contract_id: 'k1', status_repaired: true } },
       { id: 'e2', typeCode: 'engine', attrs: { contract_id: 'k1', status_repair_started: true } },
       { id: 'e3', typeCode: 'engine', attrs: { contract_id: 'k2', status_repair_started: true } },
       { id: 'e4', typeCode: 'engine', attrs: { contract_id: 'k3', status_customer_sent: true } },
+    ],
+  },
+  // Договоры и контрагенты читаются из строгих таблиц v3 (не из EAV).
+  rows: {
+    erp_contracts: [
+      {
+        id: 'k1',
+        number: 'Д-1',
+        internal_number: 'ВН-1',
+        signed_at: null,
+        due_at: null,
+        customer_id: 'cp1',
+        goz_igk: 'ИГК-1',
+        goz_separate_account_number: '40702810900000000001',
+        sections_json: JSON.stringify({
+          primary: {
+            number: 'Д-1',
+            signedAt: now - 10 * DAY,
+            dueAt: now + 10 * DAY,
+            internalNumber: 'ВН-1',
+            customerId: 'cp1',
+            kind: 'civil',
+            engineBrands: [{ qty: 2, unitPrice: 1000 }],
+            parts: [{ qty: 1, unitPrice: 500 }],
+          },
+          addons: [
+            {
+              number: 'ДС 1',
+              dueAt: now + 40 * DAY,
+              engineBrands: [{ qty: 1, unitPrice: 1000 }],
+              parts: [],
+            },
+          ],
+        }),
+        deleted_at: null,
+      },
+      {
+        id: 'k2',
+        number: 'Д-2',
+        internal_number: 'ВН-2',
+        signed_at: now - 5 * DAY,
+        due_at: now - 5 * DAY,
+        customer_id: 'cust1',
+        goz_igk: '',
+        goz_separate_account_number: '',
+        sections_json: null,
+        deleted_at: null,
+      },
+      {
+        id: 'k3',
+        number: 'Д-3',
+        internal_number: 'ВН-3',
+        signed_at: null,
+        due_at: null,
+        customer_id: 'cp1',
+        goz_igk: 'ИГК-3',
+        goz_separate_account_number: '',
+        sections_json: JSON.stringify({
+          primary: {
+            number: 'Д-3',
+            signedAt: now - 100 * DAY,
+            dueAt: now - 1 * DAY,
+            internalNumber: 'ВН-3',
+            customerId: 'cp1',
+            kind: 'military',
+            engineBrands: [{ qty: 1, unitPrice: 100 }],
+            parts: [],
+          },
+          addons: [],
+        }),
+        deleted_at: null,
+      },
+      {
+        id: 'k4',
+        number: 'Д-4',
+        internal_number: '',
+        signed_at: null,
+        due_at: null,
+        customer_id: '',
+        goz_igk: '',
+        goz_separate_account_number: '',
+        sections_json: null,
+        deleted_at: null,
+      },
+    ],
+    erp_counterparties: [
+      { id: 'cp1', name: 'ООО Ромашка', inn: '7700000000', deleted_at: null },
+      { id: 'cust1', name: 'Заказчик Один', inn: '', deleted_at: null },
     ],
   },
 });

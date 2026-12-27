@@ -18,7 +18,7 @@ import {
   normalizeText,
   readPeriod,
 } from './shared.js';
-import { loadCounterparties } from './counterpartyOptions.js';
+import { loadStrictContracts, loadStrictCounterparties } from './strictContracts.js';
 import { contractLabelOf, progressByContractId } from './contractHelpers.js';
 
 /**
@@ -48,10 +48,11 @@ const buildContractsDeadlines: proposed_ReportBuilder = async (data, filters) =>
   const dueState = normalizeText(filters?.dueState, 'all');
   const progressState = normalizeText(filters?.progressState, 'all');
 
+  // Договоры и контрагенты — строгие таблицы; двигатели остаются на EAV до B4/B5 в v3.
   const [contracts, engines, counterparties] = await Promise.all([
-    data.listEntities('contract'),
+    loadStrictContracts(data),
     data.listEntities('engine'),
-    loadCounterparties(data),
+    loadStrictCounterparties(data),
   ]);
   const contractLabels = new Map(
     contracts.map((contract) => [contract.id, contractLabelOf(contract.attrs)] as const),

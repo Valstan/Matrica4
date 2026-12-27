@@ -131,45 +131,41 @@ test('children_roster: возраст, родитель, состояние и �
 test('counterparties_summary: период, фильтр, разделы договора и средний прогресс', async () => {
   const port = portWith({
     entities: {
-      counterparty: [
-        { id: 'c1', typeCode: 'counterparty', attrs: { name: 'ООО Ромашка', inn: '7700000000' } },
-        { id: 'c2', typeCode: 'counterparty', attrs: { name: 'ИП Иванов', inn: '7700000001' } },
-      ],
-      customer: [{ id: 'cust1', typeCode: 'customer', attrs: { name: 'Заказчик Один' } }],
       engine: [
         { id: 'e1', typeCode: 'engine', attrs: { contract_id: 'k1', status_repaired: true, status_storage_received: 'false' } },
         { id: 'e2', typeCode: 'engine', attrs: { contract_id: 'k1', status_repair_started: '1' } },
         { id: 'e3', typeCode: 'engine', attrs: { contract_id: 'k3', status_customer_sent: true } },
       ],
-      contract: [
+    },
+    // Договоры и контрагенты — строгие таблицы v3. Полей `engine_count_total`
+    // и `contract_amount_rub` в них нет: объём и сумма берутся из разделов.
+    rows: {
+      erp_contracts: [
         {
           id: 'k1',
-          typeCode: 'contract',
-          attrs: {
-            contract_sections: {
-              primary: {
-                number: 'Д-1',
-                signedAt: 1000,
-                customerId: 'c1',
-                engineBrands: [{ qty: 2, unitPrice: 1000 }],
-                parts: [{ qty: 1, unitPrice: 500 }],
-              },
-              addons: [],
+          number: 'Д-1',
+          signed_at: 1000,
+          customer_id: 'c1',
+          sections_json: JSON.stringify({
+            primary: {
+              number: 'Д-1',
+              signedAt: 1000,
+              customerId: 'c1',
+              engineBrands: [{ qty: 2, unitPrice: 1000 }],
+              parts: [{ qty: 1, unitPrice: 500 }],
             },
-          },
+            addons: [],
+          }),
+          deleted_at: null,
         },
-        {
-          id: 'k2',
-          typeCode: 'contract',
-          attrs: {
-            date: 1500,
-            customer_id: 'c2',
-            engine_count_total: 1,
-            contract_amount_rub: 1000,
-          },
-        },
-        { id: 'k3', typeCode: 'contract', attrs: { date: 100, customer_id: 'c1', contract_amount_rub: 999 } },
-        { id: 'k4', typeCode: 'contract', attrs: { date: 1200, customer_id: 'cust1', engine_count_total: 3, contract_amount_rub: 3000 } },
+        { id: 'k2', number: 'Д-2', signed_at: 1500, customer_id: 'c2', sections_json: null, deleted_at: null },
+        { id: 'k3', number: 'Д-3', signed_at: 100, customer_id: 'c1', sections_json: null, deleted_at: null },
+        { id: 'k4', number: 'Д-4', signed_at: 1200, customer_id: 'cust1', sections_json: null, deleted_at: null },
+      ],
+      erp_counterparties: [
+        { id: 'c1', name: 'ООО Ромашка', inn: '7700000000', deleted_at: null },
+        { id: 'c2', name: 'ИП Иванов', inn: '7700000001', deleted_at: null },
+        { id: 'cust1', name: 'Заказчик Один', inn: '', deleted_at: null },
       ],
     },
   });
@@ -188,16 +184,16 @@ test('counterparties_summary: период, фильтр, разделы дог�
       row.progressPct,
     ]),
     [
-      ['Заказчик Один', '', 1, 3, 3000, 0],
-      ['ИП Иванов', '7700000001', 1, 1, 1000, 0],
+      ['Заказчик Один', '', 1, 0, 0, 0],
+      ['ИП Иванов', '7700000001', 1, 0, 0, 0],
       ['ООО Ромашка', '7700000000', 1, 2, 2500, 55],
     ],
   );
   assert.deepEqual(result.totals, {
     counterparties: 3,
     contracts: 3,
-    engines: 6,
-    totalAmountRub: 6500,
+    engines: 2,
+    totalAmountRub: 2500,
     progressPct: 55,
   });
 

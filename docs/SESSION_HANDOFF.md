@@ -3,39 +3,60 @@
 > Стикер нитки: пишется по ходу шагов (D-066), читается следующей сессией. Всё, что не влезло, — в свой дом: [`PENDING_FOLLOWUPS.md`](PENDING_FOLLOWUPS.md), [`GOTCHAS.md`](GOTCHAS.md), [`COMPLETED.md`](COMPLETED.md), `mailbox/`, `git log`. Потолок — 64 КБ, рабочий стикер ≤16 КБ (D-265).
 
 **Status:** ACTIVE
-**Updated:** 2026-12-18 (ассистент, PC79 — Ф1: договорные пресеты `contracts_finance`, `contracts_deadlines`, `contracts_requisites`)
-**Branch:** `feat/f1-contract-reports` (PR в `main`)
+**Updated:** 2026-12-27 (ассистент — три складских отчёта на строгих читателях склада, разведка нарядов и склада, оформление PR)
+**Branch:** `feat/f1-engine-presets` (от `main` @ `8305fd0`; PR открыт по этой ветке)
+
+**Сессия 24.12.2026 закрыта.** Фоновые процессы остановлены (стенд на 4318 погашен), вкладка браузера закрыта. 27.12.2026 дерево закоммичено в ветку и оформлено PR — по слову владельца; слияние по слову владельца. Точка возврата: `docs/ROADMAP.md` §6 и `docs/pending/f1-reports-remaining.md`.
 
 ## Текущая нитка
 
-Ф1 — пилотный модуль отчётов (решение владельца 18.12.2026: вариант **A** — один переносимый код поверх read-only порта данных; адаптеры локальной SQLite-реплики и серверного PostgreSQL). Сделаны: вертикальный срез (PR #3: `@matrica4/contract` 0.2.0, `ReportHub` ядра, модуль `modules/reports` с `employees_roster`), адаптеры `core/data` (`@matrica4/data`; PR #4), пресеты `products_catalog` (PR #4), `organization_structure`/`tools_inventory`/`services_pricelist` (PR #5), `children_roster`/`parts_compatibility`/`counterparties_summary` (PR #6) и в этом шаге `contracts_finance`, `contracts_deadlines`, `contracts_requisites` (перенос v3: суммы/объёмы разделов договора, вид/сроки/реквизиты, фильтры статуса/срока/прогресса/наличия, средний прогресс двигателей; `contractHelpers.ts`, `shared.ts` расширен видом договора и фильтрами). Тесты: ядро 37, `core/data` 7 (интеграция «один билдер поверх обоих адаптеров» на всех 11 отчётах), модуль reports 15. Дизайн — [`design/f1-reports-module.md`](design/f1-reports-module.md). Проверки зелёные: build, typecheck, lint, test, verify (2 модуля); recon-аудит чисто.
+Ф1 — пилотный модуль отчётов (вариант A: один переносимый код поверх read-only `proposed_ReportDataPort`, адаптеры SQLite/PG в `core/data`) и Ф1.5 — UI-ядро (`core/ui-shell`). В `main` слиты PR #3-#7: вертикальный срез + адаптеры + 11 пресетов. В этой ветке (ещё не в `main`): прототип `ui-shell`, страницы/меню модулей, отчёт `contracts_payments`, строгие читатели договоров, контрагентов и платежей, отчёт `engine_flow_by_counterparty`, три складских отчёта на строгих читателях склада.
 
-## Следующий шаг
+## Последний шаг (27.12.2026)
 
-Продолжить Ф1 по [`pending/f1-reports-remaining.md`](pending/f1-reports-remaining.md): (1) перенос остальных пресетов v3 по доменам (двигатели/движение по заказчикам, наряды, склад, этапы работ, аудит) с тестами; (2) при необходимости аддитивно расширить контракт разрезными итогами `totalsByGroup`; (3) алиасы id и формат фильтров; (4) общий рендер/экспорт (HTML/печать/PDF/CSV/1С-XML) + HTTP/страница оболочки; (5) реальные соединения SQLite/`pg.Pool` в оболочках (Ф2-мост). Параллельно D-190: раздел промтов отвечает 503 (грант 54 pending) — читать/архивировать только при `200`.
+- Склад, три отчёта: `workshop_throughput` («Выработка цехов»), `defect_returns_summary` («Сводка возвратов брака из сборки»), `movement_integrity_audit` («Проверка целостности журнала движений»); читатели — `strictWarehouse.ts` (`erp_reg_stock_movements`, `erp_nomenclature`, `warehouse_locations`), подписи — `warehouseHelpers.ts`.
+- Все три предупреждают сноской, если порт отдал предельное число строк (200 000): для проверки цепочки и сальдо неполный журнал опасен.
+- Стенд: демо-сид получил номенклатуру, локации и журнал движений с намеренно заложенным одним разрывом hash-chain и «доцепочечными» записями; подсказки фильтров обновлены.
+- Разведка v3 (read-only): наряды закрыты до Ф2 (все четыре пресета на `operations` + privacy-фильтр); по складу 7 пресетов переносимы целиком, 6 заблокированы до Ф2, остальные — с упрощением. Выводы — в `docs/pending/f1-reports-remaining.md` и `docs/ROADMAP.md`.
+- Решение владельца 27.12.2026: следующий шаг — склад, три S-пресета; контракт под `totalsByGroup` не расширять сейчас, вернуться по мере надобности.
+- Гейты зелёные (`build`, `typecheck`, `lint`, `verify`; тесты — ядро 46, `core/data` 7, `ui-shell` 10, модуль 29, стенд 8).
 
-## Контекст
+## Последний шаг (24.12.2026)
 
-- Основание: концепт `../brain_matrica/docs/plans/matrica-v4-concept.md`, kickoff `../MatricaRMZ/docs/plans/matrica-v4-kickoff-2026-08.md` (раздел Ф1), `AGENTS.md`; D-031, D-038, D-046, D-064, D-066, D-122, D-190, D-265, D-102.
-- Решение по Ф1 получено от владельца через вопрос в сессии 18.12.2026: вариант A + объём «дизайн-документ + вертикальный срез».
-- Письма brain'у в `mailbox/to-brain/`: `2026-12-18-f1-contract-reports.md` (новое), `2026-12-18-f1-domain-presets.md`, `2026-12-18-f1-more-report-presets.md`, `2026-12-18-f1-report-adapters.md`, `2026-12-18-f1-reports-vertical-slice.md`, а также `mailbox-skills-docs-started`, `d190-prompts-channel-pending-grant`, `d265-ceilings-adopted`, `d038-recon-audit-clean`.
-- Блокер D-190: `PROMPTS_TOKEN_MATRICA4` в нашей комнате есть, грант id 54 в `karman-hotline` в состоянии `pending`, раздел отвечает 503; нужен приём получателем/владельцем. Пункт — [`pending/d190-karman-prompts-channel.md`](pending/d190-karman-prompts-channel.md).
-- Гейт поколений: релизы/деплой парка — только из MatricaRMZ; прод/БД завода отсюда не трогаем.
+- Прототип UI-ядра: `proposed_Page*` в контракте (0.3.0), `PageHub` в ядре, пакет `core/ui-shell`, страницы `reports.overview` / `reports.deadlines` / `sample.sample-page`, маршруты `/p/<ключ>` и `/api/pages` в стенде.
+- Строгие читатели: `modules/reports/src/reports/strictContracts.ts` (`erp_contracts`, `erp_counterparties`, `erp_contract_payment_slots`, `erp_contract_payments`); на них переведены `contracts_finance`, `contracts_deadlines`, `contracts_requisites`, `counterparties_summary`; добавлен отчёт `contracts_payments`.
+- Домен двигателей: `engineHelpers.ts` + отчёт `engine_flow_by_counterparty` (13-й отчёт модуля); сид стенда расширен атрибутами двигателей (даты прихода/отгрузки, марка, раздел ДС, причины утиля).
+- Разведка v3 (read-only) по строгим таблицам двигателей и пресетам `engine_stages` / `engine_flow_by_counterparty` / `scrap_register`; выводы зафиксированы в `docs/ROADMAP.md`.
+- Гейты зелёные (`build`, `typecheck`, `lint`, `verify`; тесты — ядро 46, `core/data` 7, `ui-shell` 10, модуль 21, стенд 8).
+- Решения владельца 24.12.2026 и состояние трека B в v3 зафиксированы в `docs/ROADMAP.md`; письмо brain'у — `mailbox/to-brain/2026-12-24-track-b-freeze-initiative.md`.
 
-## Что не сработало
+## Состояние
 
-- `GET /api/prompts/section?project=Matrica4` с токеном раздела → **503** «канал промтов раздела не настроен»: грант 54 висит `pending` — у комнаты-получателя нет политики приёма / ручного `accept`. 503 неотличим от «токена нет вовсе» — проверять состояние гранта.
-- Ф1: перенос «как есть» движка v3 упирается в `drizzle-orm/better-sqlite3`, Electron и HTTP-справочники — поэтому пилот идёт от порта данных и переносимых билдеров, а не от копирования 36 пресетов.
-- `node --test dist/test` на Windows принял путь за модуль — в `modules/reports/package.json` тесты перечислены явными файлами.
-- `Object.freeze` в адаптерах нужен и на массивах, и на объектах: тесты проверяют заморозку результата порта.
+- Ветка: `feat/f1-engine-presets`; дерево закоммичено, PR открыт, слияние — по слову владельца.
+- Отчётов в модуле: 16 (13 на 24.12 + 3 складских на 27.12). Белый список стенда расширен: `erp_reg_stock_movements`, `erp_nomenclature`, `warehouse_locations`.
+- Последний слитый PR: #7 (`8305fd0`, `feat/f1-contract-reports`).
+- Строгие таблицы v3 не содержат `contract_amount_rub` и `engine_count_total` — отчёты v4 считают суммы и объём только из `sections_json`. `erp_counterparties` покрывает только заказчиков (`customer`); поставщики, двигатели и `parts_compatibility` остались на EAV.
+- `payments_json` в `erp_contracts` — легаси-зеркало, не источник правды по платежам.
 
-## Открытые вопросы для пользователя
+## Что не забыть
 
-- **Приём гранта 54 (D-190):** кто примет на стороне комнаты-получателя `karman-hotline` (политика приёма + перепредложение или ручной `accept`), либо отозвать старое предложение и перепредложить?
+- D-190: канал промтов работает — грант #54 принят 22.12.2026, раздел отвечает `200` (письмо brain'а `2026-12-22-grant-54-prinyat-razdel-200`, в нём живой промт id 197). В этой сессии `PROMPTS_TOKEN_MATRICA4` в окружении не выставлен, поэтому промты не читались и не архивировались. Записи в `docs/pending/d190-karman-prompts-channel.md` про «503 / pending» устарели — поправить при закрытии шага.
+- Почта brain'а: два письма ждут ответа-строки (`ack: line`) — `2026-12-22-grant-54-prinyat-razdel-200` и директива `2026-12-24-canon-write-to-foreign-repo-on-request` (привести формулировки `AGENTS.md`/`CLAUDE.md` о чужих репозиториях к норме «локально read-only, запись — только по явной заявке и только удалённо, ветка + PR»). Ответ — файлом в `mailbox/to-brain/`, в своём PR.
+- Не делать релизы/деплой/установщики/подключение к прод-БД из Matrica4 (гейт поколений).
+- Не трогать `../MatricaRMZ`, `../brain_matrica`, `../karman` (read-only, без sync).
+- Push/PR/слияние — только по слову владельца.
 
-## Не забыть (low-priority)
+## Открытые вопросы для следующей сессии
 
-- D-038: публичный репо — recon-поверхность, перед PR прогонять recon-аудит по `git ls-files` (с непустым контролем).
-- D-046: тексты — файлом, не heredoc/многострочным аргументом.
-- D-265: потолки docs — handoff 64 КБ (стикер ≤16), pending 100, gotchas 100, completed 300; guard-тест пока не заведён (`pending/docs-memory-guard.md`).
-- `pnpm test` модуля `reports` и интеграционный тест `core/data` читают собранный `modules/reports/dist` — нужен предшествующий `pnpm build` (в CI так и есть).
+- Двигатели: **перевод на строгие таблицы отложен до E5 в v3** (разведка 24.12.2026). `erp_engine_cards` — триггерное зеркало EAV, в нём нет `engine_phase`, `engine_reservation`, вложений, `work_order_id`, `section_id`, легаси-фолбэков `shipping_date`/`is_scrap`/`acceptance_at`; у `directory_engine_brands` только `name`; parity на проде не измерен. Читатели двигателей в v4 остаются на EAV осознанно.
+- `engine_flow_by_counterparty` перенесён с упрощением: порт не видит `operations`, строки листов дефектовки и критерий утиля по деталям — отгрузка и утиль считаются по флагам и датам карточки (оговорка в сносках отчёта). `scrap_register` не переносится до Ф2. `engine_stages` не переносится: в v3 его снимают.
+- Наряды закрыты до Ф2 (разведка 27.12.2026): все четыре пресета на `operations` + privacy-фильтр `restricted_work_orders`; строгой таблицы нарядов в v3 нет.
+- Склад: `totalsByGroup` в контракт не добавляли (решение владельца 27.12.2026 — позже, по мере надобности); без него `stock_turnover` теряет разрезные итоги по складам. Предел `listRows` 200 000 строк: при достижении отчёты пишут сноску о возможной неполноте журнала.
+- Ф2: ждать этапа 6 трека B или начать read-only на копии базы — **решение владельца не принято**.
+- `docs/design/f1-reports-module.md` и `docs/design/dev-host.md` обновлены 27.12.2026; `docs/COMPLETED.md` — строка по PR после слияния; письмо в `mailbox/to-brain/` — после слияния.
+
+## Не делать (low-priority)
+
+- Не портить v3 `loadScrapCriterionIndex` seeding/DDL/write-поведение в Matrica4; scrap criterion index только read-only.
+- Не добавлять верхнюю границу `coreApi` в манифесты.
+- Не выдумывать RMZ-номера/данные, которых нет в порте (`rmzByEngineId` пустой).

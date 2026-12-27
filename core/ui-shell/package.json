@@ -1,0 +1,26 @@
+{
+  "name": "@matrica4/ui-shell",
+  "version": "0.1.0",
+  "description": "Оболочка интерфейса Матрицы 4: рендер декларативных страниц модулей (Ф1.5). Без Node-зависимостей.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@matrica4/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}

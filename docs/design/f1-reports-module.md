@@ -1,6 +1,6 @@
 # Ф1 — модуль отчётов: порт данных, адаптеры и `proposed_*`-контракт
 
-**Статус:** решение владельца 2026-12-18 (вариант A); вертикальный срез, адаптеры SQLite/PG и 11 пресетов реализованы.
+**Статус:** решение владельца 2026-12-18 (вариант A); вертикальный срез, адаптеры SQLite/PG и 11 пресетов — в `main`; в рабочей ветке 0.3.0-черновик контракта, прототип UI-ядра, строгие читатели договоров/платежей/склада и ещё 5 отчётов (всего 16).
 **Основание:** Ф1 kickoff `matrica-v4-kickoff-2026-08.md` (раздел Ф1), концепт v4 (боль №4), `AGENTS.md`.
 
 ## Решение
@@ -12,16 +12,17 @@
 
 Это закрывает боль №4 («отчёты заперты в Electron main»): билдер отчёта не знает ни драйвера, ни SQL-диалекта, ни Electron, ни HTTP-справочников, поэтому один и тот же код исполняется на всех поверхностях. Один SQL-контур (EAV-проекция `listEntities`, белый список справочников `listRows`, JSON-значения атрибутов как в v3) общий для обоих адаптеров; различие только в placeholder (`?` / `$1`) и исполнителе. Перенос остальных пресетов, рендер/печать и подключение реальных соединений — следующими шагами ([`../pending/f1-reports-remaining.md`](../pending/f1-reports-remaining.md)).
 
-## Аддитивные расширения `@matrica4/contract` (`0.2.0`)
+## Аддитивные расширения `@matrica4/contract` (`0.3.0`)
 
 Экспериментальный неймспейс `proposed_*` (может меняться/исчезать; модуль объявляет использование в `manifest.proposedApis`, verifier сверяет с `KNOWN_PROPOSED_APIS`):
 
 - `proposed_ReportDataPort` — два read-only метода: `listEntities(typeCode)` (живые EAV-сущности, `attrs` — код атрибута → значение) и `listRows(table)` (строки строгого справочника/таблицы из белого списка адаптера). Значения ячеек — только сериализуемые примитивы (`proposed_ReportCellValue`).
 - `proposed_ReportBuilder` — сигнатура default-экспорта из `ReportContribution.entry`: `(data, filters) => result | Promise<result>`.
-- `proposed_ReportResult` — `{ ok: true, reportId, title, subtitle?, columns, rows, totals?, generatedAt }` или `{ ok: false, error }`; типы `proposed_ReportColumn`, `proposed_ReportRow`, `proposed_ReportTotals`, `proposed_ReportFilters`.
+- `proposed_ReportResult` — `{ ok: true, reportId, title, subtitle?, columns, rows, totals?, printLayout?, footerNotes?, generatedAt }` или `{ ok: false, error }`; типы `proposed_ReportColumn`, `proposed_ReportRow`, `proposed_ReportTotals`, `proposed_ReportFilters`, `proposed_ReportPrintLayout`.
 - `proposed_ReportDescriptor` — `{ key, module, reportId, title }`, где `key = <module>.<id>` (глобальный ключ вклада).
 - `proposed_ReportRegistry` — `list()`, `has(key)`, `execute(key, data, filters?)`.
 - `ModuleContext.proposed_reports?: proposed_ReportRegistry` — опциональное поле (аддитивно, стабильная часть не ломается).
+- Ф1.5 (страницы): `proposed_PageView` и пять видов блоков (`text`, `stats`, `table`, `links`, `report`), `proposed_PageProvider`, `proposed_PageRegistry`, `ModuleContext.proposed_pages?` — модуль возвращает описание, оболочка рендерит его сама (см. [`ui-shell.md`](ui-shell.md)).
 
 Стабильное ядро контракта (`validateManifest`, `compareCoreVersions`, `ModuleContext` без новых обязательных полей) не менялось. Контракт по-прежнему не импортирует ничего.
 
@@ -45,7 +46,7 @@
 
 ## Модуль `modules/reports`
 
-- `manifest.json`: `coreApi: "0.2.0"`, полный список использованных `proposedApis`, вклады `reports`: `employees_roster` («Список сотрудников»), `products_catalog` («Товары: каталог»), `organization_structure` («Структура предприятия»), `tools_inventory` («Инструменты: учет по подразделениям»), `services_pricelist` («Услуги: прайс-лист»), `children_roster` («Дети сотрудников»), `parts_compatibility` («Детали: совместимость по маркам»), `counterparties_summary` («Контрагенты: сводка по контрактам»), `contracts_finance` («Финансовая сводка по контрактам»), `contracts_deadlines` («Контракты: сроки и риски»), `contracts_requisites` («Контракты: реквизиты для бухгалтерии»).
+- `manifest.json`: `coreApi: "0.3.0"`, полный список использованных `proposedApis`, вклады `reports`: `employees_roster` («Список сотрудников»), `products_catalog` («Товары: каталог»), `organization_structure` («Структура предприятия»), `tools_inventory` («Инструменты: учет по подразделениям»), `services_pricelist` («Услуги: прайс-лист»), `children_roster` («Дети сотрудников»), `parts_compatibility` («Детали: совместимость по маркам»), `counterparties_summary` («Контрагенты: сводка по контрактам»), `contracts_finance` («Финансовая сводка по контрактам»), `contracts_deadlines` («Контракты: сроки и риски»), `contracts_requisites` («Контракты: реквизиты для бухгалтерии»), `contracts_payments` («Платежи по договорам»), `engine_flow_by_counterparty` («Движение двигателей по заказчикам»), `workshop_throughput` («Выработка цехов»), `defect_returns_summary` («Сводка возвратов брака из сборки»), `movement_integrity_audit` («Проверка целостности журнала движений»); вклады `pages`: `overview` («Сводка по заводу») и `deadlines` («Сроки и риски по договорам»).
 - `src/index.ts`: точка активации/health/deactivate; логирует число своих вкладов через `ctx.proposed_reports.list()`.
 - `src/reports/shared.ts`: общие безопасные приведения и помощники (текст/числа, период, статусы занятости, `entityLabel`/`pickHumanText` без утечки идентификаторов).
 - `src/reports/employeesRoster.ts`: переносимый билдер «Список сотрудников» поверх `listEntities('employee')` (сортировка, фильтр по статусу, итоги).
@@ -60,12 +61,20 @@
 - `src/reports/contractsDeadlines.ts`: перенос `contracts_deadlines` v3 — дедлайны, риск срока, прогресс, фильтры `dueState` и `progressState`, сортировка по остатку дней.
 - `src/reports/contractsRequisites.ts`: перенос `contracts_requisites` v3 — ИГК, отдельные счета, полнота реквизитов (`Полные`/`Неполные`) и фильтры наличия.
 - `src/reports/contractHelpers.ts`: подпись договора без UUID и средний прогресс двигателей по контракту; `shared.ts` расширен видом договора (`CONTRACT_KIND_LABELS`), `effectiveContractDueAt`, фильтрами сроков/прогресса/наличия.
+- Строгие читатели (решение владельца 24.12.2026): `src/reports/strictContracts.ts` (`erp_contracts`, `erp_counterparties`, `erp_contract_payment_slots`, `erp_contract_payments`) и `src/reports/strictWarehouse.ts` (`erp_reg_stock_movements`, `erp_nomenclature`, `warehouse_locations`). Строгая таблица переживает заморозку записи в EAV, EAV умрёт; читать безопасно и до, и после заморозки. Недоступный справочник локаций гасится в читателе и превращается в честную причину в отчёте, а не в молчаливый ноль строк.
+- `src/reports/contractsPayments.ts`: «Платежи по договорам» — слоты и строки платежей из строгих таблиц, суммы из копеек в рубли, фильтры по договорам, видам платежа и периоду.
+- `src/reports/engineHelpers.ts` + `src/reports/engineFlowByCounterparty.ts`: «Движение двигателей по заказчикам» — EAV-карточки двигателей и справочник марок, договоры и контрагенты из строгих таблиц; иерархия год → заказчик → договор → марка, сноски методики и раскладка печати.
+- `src/reports/warehouseHelpers.ts`: подписи типов движений (неизвестный тип — прочерк, сторно — по базовому типу), подписи складских локаций и сноска о пределе строк `listRows`.
+- `src/reports/workshopThroughput.ts`: «Выработка цехов» — приход на склад цеха после ремонта (`repair_in`) в разрезе «цех × номенклатура»; цех отличается от склада только типом локации.
+- `src/reports/defectReturnsSummary.ts`: «Сводка возвратов брака из сборки» — возвраты на доработку и в утиль по двигателям и номенклатуре, первые три причины; номер двигателя из EAV-карточки (РМЗ-номер порт не отдаёт — оговорка в сносках).
+- `src/reports/movementIntegrityAudit.ts`: «Проверка целостности журнала движений» — проверка hash-chain (разрывы, «доцепочечные» записи), счётчики по всему журналу, период отсекает только строки.
 - Импорты модуля — только `@matrica4/contract` (типы) и `node:*` в тестах; тесты `src/test/*.test.ts` на `node:test` с in-memory портом (15 тестов).
 - `core/kernel/test/reports.test.ts`: загрузка вклада, исполнение через контекст, изоляция упавшего entry/билдера, path traversal, очистка реестра при `stop`/рестарте (6 тестов).
 
 ## Что сознательно не входит
 
-- Перенос остальных пресетов v3 (`electron-app/src/main/services/reports/` + `backend-api/src/routes/reports.ts`, read-only в `../MatricaRMZ/`): двигатели, контракты, наряды, склад, аудит и др.; разрезные `totalsByGroup` контрактом пока не предусмотрены (аддитивное расширение — при переносе).
+- Перенос остальных пресетов v3 (`electron-app/src/main/services/reports/` + `backend-api/src/routes/reports.ts`, read-only в `../MatricaRMZ/`): двигатели (`engines`, `scrap_register` — до Ф2), склад (переносимы целиком `warehouse_stock_path_audit`, `part_movement_journal`, `ppe_stock_list`, `ppe_writeoffs`, `ppe_operations`; с упрощением `stock_turnover` и семейство `ppe_*`), аудит и др. Разрезные `totalsByGroup` контрактом не предусмотрены — расширять по мере надобности (решение владельца 27.12.2026).
+- Наряды (`work_order_costs`, `work_orders_report`, `work_order_payroll`, `work_order_payroll_summary`) — до Ф2: все четыре строятся только из `operations`, строгой таблицы нарядов в v3 нет, плюс privacy-фильтр `restricted_work_orders`, которого в v4 нет.
 - Рендер/печать/CSV/1С-XML/HTML, HTTP-эндпойнт и страница оболочки для вызова `execute`.
 - Подключение реальных SQLite-файла и `pg.Pool` в оболочках (Ф2-мост) — адаптеры принимают готовые `DatabaseSync`/`query` и не знают хостнеймов и кредов.
 - ИИ-оркестратор: отчёты остаются детерминированным исполнением; LLM в транзакционном пути нет.
@@ -79,4 +88,4 @@
 
 ## Проверки
 
-`corepack pnpm build`, `typecheck`, `lint`, `test` (ядро 37, `core/data` 7, модуль reports 15), `verify` (2 модуля, контракт 0.2.0) — зелёные; recon-аудит `git ls-files` — чисто.
+`corepack pnpm build`, `typecheck`, `lint`, `test` (ядро 46, `core/data` 7, `ui-shell` 10, модуль reports 29, стенд 8), `verify` (2 модуля, контракт 0.3.0) — зелёные; recon-аудит по D-038 — чисто.

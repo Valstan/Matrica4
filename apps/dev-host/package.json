@@ -1,0 +1,26 @@
+{
+  "name": "@matrica4/dev-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Локальная оболочка разработки Матрицы 4: ядро + модули + отчёты в браузере. НЕ релизный механизм.",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "seed": "node dist/main.js seed",
+    "start": "node dist/main.js start"
+  },
+  "dependencies": {
+    "@matrica4/contract": "workspace:*",
+    "@matrica4/data": "workspace:*",
+    "@matrica4/kernel": "workspace:*",
+    "@matrica4/ui-shell": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}
