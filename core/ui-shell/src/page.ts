@@ -104,8 +104,8 @@ function renderLinks(block: proposed_PageLinksBlock, pageHref: (pageKey: string)
 const FIELD_TRUE = ['1', 'true', 'on', 'yes'];
 
 /** `id` поля: имя параметра может содержать только безопасные символы. */
-function fieldId(name: string): string {
-  return `field-${name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+function fieldId(name: string, blockIndex: number): string {
+  return `field-${blockIndex}-${name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 }
 
 function renderFieldInput(
@@ -113,7 +113,9 @@ function renderFieldInput(
   params: Readonly<Record<string, string>>,
   id: string,
 ): string {
-  const value = params[field.name] ?? field.initial ?? '';
+  // Значение обрезается так же, как при приведении к фильтру
+  // (`proposed_pageFieldValue`): форма и фильтр не расходятся.
+  const value = (params[field.name] ?? field.initial ?? '').trim();
   const common = `id="${escapeHtml(id)}" name="${escapeHtml(field.name)}"`;
   switch (field.kind) {
     case 'checkbox': {
@@ -150,11 +152,11 @@ ${options}
   }
 }
 
-function renderForm(block: proposed_PageFormBlock, options: UiPageRenderOptions): string {
+function renderForm(block: proposed_PageFormBlock, options: UiPageRenderOptions, blockIndex: number): string {
   const params = options.params ?? {};
   const fields = block.fields
     .map((field) => {
-      const id = fieldId(field.name);
+      const id = fieldId(field.name, blockIndex);
       const hint = field.hint ? `\n<small class="hint">${escapeHtml(field.hint)}</small>` : '';
       return `<div class="field">
 <label for="${escapeHtml(id)}">${escapeHtml(field.label)}</label>
@@ -175,7 +177,7 @@ ${fields}
 </form>`;
 }
 
-function renderBlock(block: proposed_PageBlock, options: UiPageRenderOptions): string {
+function renderBlock(block: proposed_PageBlock, options: UiPageRenderOptions, blockIndex: number): string {
   switch (block.kind) {
     case 'text':
       return `<p class="text">${escapeHtml(block.text)}</p>`;
@@ -186,7 +188,7 @@ function renderBlock(block: proposed_PageBlock, options: UiPageRenderOptions): s
     case 'links':
       return renderLinks(block, options.pageHref);
     case 'form':
-      return renderForm(block, options);
+      return renderForm(block, options, blockIndex);
     case 'report': {
       const result = options.reports.get(reportBlockKey(block));
       if (!result) {
@@ -201,7 +203,7 @@ function renderBlock(block: proposed_PageBlock, options: UiPageRenderOptions): s
 export function renderPageBody(view: proposed_PageView, options: UiPageRenderOptions): string {
   const subtitle = view.subtitle ? `<p class="subtitle">${escapeHtml(view.subtitle)}</p>` : '';
   const blocks = view.blocks
-    .map((block) => `<div class="block">\n${renderBlock(block, options)}\n</div>`)
+    .map((block, index) => `<div class="block">\n${renderBlock(block, options, index)}\n</div>`)
     .join('\n');
   return `<h2 class="report">${escapeHtml(view.title)}</h2>
 ${subtitle}

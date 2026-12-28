@@ -107,11 +107,16 @@ describe('proposed_pageFieldValue: значения полей формы', () =
     expect(proposed_pageFieldValue(date, { d: '28.12.2026' })).toBeUndefined();
   });
 
-  it('checkbox: true по «1/true/on/yes», иначе false', () => {
+  it('checkbox: true по «1/true/on/yes», false по «0/false/off/no», мусор — не задано', () => {
     expect(proposed_pageFieldValue(checkbox, { c: 'true' })).toBe(true);
     expect(proposed_pageFieldValue(checkbox, { c: 'ON' })).toBe(true);
+    expect(proposed_pageFieldValue(checkbox, { c: '1' })).toBe(true);
+    expect(proposed_pageFieldValue(checkbox, { c: 'yes' })).toBe(true);
     expect(proposed_pageFieldValue(checkbox, { c: 'false' })).toBe(false);
     expect(proposed_pageFieldValue(checkbox, { c: '0' })).toBe(false);
+    expect(proposed_pageFieldValue(checkbox, { c: 'off' })).toBe(false);
+    expect(proposed_pageFieldValue(checkbox, { c: 'no' })).toBe(false);
+    expect(proposed_pageFieldValue(checkbox, { c: 'abc' })).toBeUndefined();
   });
 
   it('initial используется, когда параметра в адресе нет', () => {

@@ -617,6 +617,10 @@ export interface proposed_PageDescriptor {
 /** Что получает провайдер страницы: read-only порт данных и параметры запроса. */
 export interface proposed_PageContext {
   data: proposed_ReportDataPort;
+  /**
+   * Параметры адреса страницы. Если параметр пришёл несколько раз (форма с
+   * одинаковыми именами полей), оболочка берёт **последнее** значение.
+   */
   params: Readonly<Record<string, string>>;
 }
 
@@ -642,6 +646,7 @@ export interface proposed_PageRegistry {
 
 const PAGE_FIELD_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const PAGE_FIELD_TRUE = ['1', 'true', 'on', 'yes'];
+const PAGE_FIELD_FALSE = ['0', 'false', 'off', 'no'];
 
 /**
  * Значение поля формы в виде значения фильтра отчёта.
@@ -652,8 +657,9 @@ const PAGE_FIELD_TRUE = ['1', 'true', 'on', 'yes'];
  * - `text` / `select` — строка без пробелов по краям;
  * - `number` — конечное число;
  * - `date` — миллисекунды начала суток **UTC** (`2026-12-28` → `Date.UTC(2026, 11, 28)`);
- *   конец периода модуль при необходимости достраивает сам;
- * - `checkbox` — `true` / `false`; параметра нет и нет `initial` — не задано.
+ *   границы периода в своей таймзоне модуль достраивает сам;
+ * - `checkbox` — `true` / `false` по известным токенам; параметра нет, нет
+ *   `initial` или мусор — не задано.
  */
 export function proposed_pageFieldValue(
   field: proposed_PageField,
@@ -665,8 +671,12 @@ export function proposed_pageFieldValue(
   if (trimmed === '') return undefined;
 
   switch (field.kind) {
-    case 'checkbox':
-      return PAGE_FIELD_TRUE.includes(trimmed.toLowerCase());
+    case 'checkbox': {
+      const token = trimmed.toLowerCase();
+      if (PAGE_FIELD_TRUE.includes(token)) return true;
+      if (PAGE_FIELD_FALSE.includes(token)) return false;
+      return undefined;
+    }
     case 'number': {
       const value = Number(trimmed);
       return Number.isFinite(value) ? value : undefined;

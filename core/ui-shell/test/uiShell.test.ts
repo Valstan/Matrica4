@@ -230,15 +230,38 @@ describe('форма ввода параметров страницы', () => {
       formAction: '/p/reports.deadlines',
     });
     expect(html).toContain('<form class="page-form" method="get" action="/p/reports.deadlines">');
-    expect(html).toContain('<label for="field-q">Поиск &lt;по номеру&gt;</label>');
+    expect(html).toContain('<label for="field-0-q">Поиск &lt;по номеру&gt;</label>');
     expect(html).toContain('<small class="hint">Часть номера</small>');
-    expect(html).toContain('<input type="text" id="field-q" name="q" value="Д-1">');
-    expect(html).toContain('<input type="date" id="field-startMs" name="startMs" value="2026-12-01">');
-    expect(html).toContain('<input type="number" id="field-limit" name="limit" value="50">');
+    expect(html).toContain('<input type="text" id="field-0-q" name="q" value="Д-1">');
+    expect(html).toContain('<input type="date" id="field-0-startMs" name="startMs" value="2026-12-01">');
+    expect(html).toContain('<input type="number" id="field-0-limit" name="limit" value="50">');
     expect(html).toContain('<option value="overdue" selected>Просроченные</option>');
-    expect(html).toContain('<input type="checkbox" id="field-flag" name="flag" value="true" checked>');
+    expect(html).toContain('<input type="checkbox" id="field-0-flag" name="flag" value="true" checked>');
     expect(html).toContain('>Построить<');
     expect(html).toContain('<a class="button ghost" href="/p/reports.deadlines">Сбросить</a>');
+  });
+
+  it('значение обрезается так же, как при приведении к фильтру', () => {
+    const html = renderPageBody(FORM_VIEW, {
+      ...base,
+      params: { q: '  Д-1  ', dueState: ' overdue ' },
+    });
+    expect(html).toContain('value="Д-1"');
+    expect(html).toContain('<option value="overdue" selected>Просроченные</option>');
+  });
+
+  it('у полей двух форм на одной странице разные id', () => {
+    const twoForms: proposed_PageView = {
+      title: 'Две формы',
+      blocks: [
+        { kind: 'form', fields: [{ name: 'q', label: 'Первая', kind: 'text' }] },
+        { kind: 'text', text: 'между формами' },
+        { kind: 'form', fields: [{ name: 'q', label: 'Вторая', kind: 'text' }] },
+      ],
+    };
+    const html = renderPageBody(twoForms, base);
+    expect(html).toContain('<label for="field-0-q">Первая</label>');
+    expect(html).toContain('<label for="field-2-q">Вторая</label>');
   });
 
   it('без параметров форма пустая: флажок снят, у select выбрано «не задано»', () => {

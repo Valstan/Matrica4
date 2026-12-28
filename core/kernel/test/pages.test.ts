@@ -159,6 +159,8 @@ describe('proposed_pages: загрузка вкладов и исполнени�
           pages: [
             { id: 'no-title', title: 'Без заголовка', entry: 'noTitle.mjs' },
             { id: 'bad-block', title: 'Плохой блок', entry: 'badBlock.mjs' },
+            { id: 'bad-form', title: 'Кривая форма', entry: 'badForm.mjs' },
+            { id: 'bad-field', title: 'Кривое поле', entry: 'badField.mjs' },
             { id: 'not-object', title: 'Не объект', entry: 'notObject.mjs' },
           ],
         },
@@ -166,6 +168,8 @@ describe('proposed_pages: загрузка вкладов и исполнени�
       {
         'noTitle.mjs': `export default () => ({ blocks: [] });`,
         'badBlock.mjs': `export default () => ({ title: 'X', blocks: [{ kind: 'iframe' }] });`,
+        'badForm.mjs': `export default () => ({ title: 'X', blocks: [{ kind: 'form', title: 'Ф' }] });`,
+        'badField.mjs': `export default () => ({ title: 'X', blocks: [{ kind: 'form', fields: [{ name: 'q' }] }] });`,
         'notObject.mjs': `export default () => 'строка';`,
       },
     );
@@ -179,6 +183,14 @@ describe('proposed_pages: загрузка вкладов и исполнени�
     expect(await kernel.pages.execute('demo.bad-block', { data: port, params: {} })).toMatchObject({
       ok: false,
       error: expect.stringContaining('неизвестный вид блока'),
+    });
+    expect(await kernel.pages.execute('demo.bad-form', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('без массива fields'),
+    });
+    expect(await kernel.pages.execute('demo.bad-field', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('некорректное поле формы'),
     });
     expect(await kernel.pages.execute('demo.not-object', { data: port, params: {} })).toMatchObject({
       ok: false,

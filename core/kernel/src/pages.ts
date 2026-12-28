@@ -52,6 +52,33 @@ function normalizeView(key: string, raw: unknown): proposed_PageResult {
     ) {
       return { ok: false, error: `страница ${key}: неизвестный вид блока blocks[${index}]` };
     }
+    // Форма обязана нести массив полей: оболочка рендерит их, не зная модуль.
+    if (kind === 'form') {
+      const fields = (block as Record<string, unknown>).fields;
+      if (!Array.isArray(fields)) {
+        return { ok: false, error: `страница ${key}: blocks[${index}] формы без массива fields` };
+      }
+      for (const [fieldIndex, field] of fields.entries()) {
+        const raw = field as Record<string, unknown> | null;
+        const fieldKind = raw?.kind;
+        if (
+          typeof raw !== 'object' ||
+          raw === null ||
+          typeof raw.name !== 'string' ||
+          typeof raw.label !== 'string' ||
+          (fieldKind !== 'text' &&
+            fieldKind !== 'number' &&
+            fieldKind !== 'date' &&
+            fieldKind !== 'select' &&
+            fieldKind !== 'checkbox')
+        ) {
+          return {
+            ok: false,
+            error: `страница ${key}: blocks[${index}].fields[${fieldIndex}] — некорректное поле формы`,
+          };
+        }
+      }
+    }
   }
   return { ok: true, view: raw as proposed_PageView };
 }

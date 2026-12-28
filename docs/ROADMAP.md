@@ -34,7 +34,7 @@
 | `apps/dev-host` | локальная оболочка разработки (отчёты и страницы в браузере, CSV, печать) поверх демо-базы |
 | Мост к v3 (Ф2) | не начат: к базе v3 не подключались ни разу |
 
-Проверки зелёные: `build`, `typecheck`, `lint`, `verify`; тесты — ядро 55, `core/data` 7, `ui-shell` 14, модуль отчётов 39, оболочка 8.
+Проверки зелёные: `build`, `typecheck`, `lint`, `verify`; тесты — ядро 55, `core/data` 7, `ui-shell` 16, модуль отчётов 39, оболочка 9.
 
 **Строгие читатели (24.12.2026).** Договоры, контрагенты-заказчики и платежи читаются из строгих таблиц v3 (`erp_contracts`, `erp_counterparties`, `erp_contract_payment_slots`, `erp_contract_payments`), а не из EAV: строгая таблица переживает заморозку записи, EAV умрёт. Отчёты `contracts_finance`, `contracts_deadlines`, `contracts_requisites`, `counterparties_summary` переведены; добавлен отчёт `contracts_payments` («Платежи по договорам»). Поставщики (`counterparty`) и `parts_compatibility` остались на EAV.
 

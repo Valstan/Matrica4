@@ -21,6 +21,43 @@ import {
 const PAGE_TITLE = 'Сроки и риски по договорам';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const REPORT_TIME_ZONE = 'Europe/Moscow';
+
+/**
+ * Смещение таймзоны на момент `instant`, мс (через `Intl`, без зависимостей).
+ */
+function zoneOffsetMs(timeZone: string, instant: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(new Date(instant));
+  const get = (type: string): number => Number(parts.find((part) => part.type === type)?.value ?? '0');
+  const asUtc = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour') % 24,
+    get('minute'),
+    get('second'),
+  );
+  return asUtc - instant;
+}
+
+/**
+ * Начало суток в таймзоне отчёта по началу суток UTC того же дня.
+ * Отчёт показывает даты в `Europe/Moscow`, поэтому границы периода
+ * считаются в той же зоне — иначе подпись «по 28.12» показывала бы 29.12.
+ */
+function reportStartOfDay(utcMidnight: number): number {
+  const first = utcMidnight - zoneOffsetMs(REPORT_TIME_ZONE, utcMidnight);
+  return utcMidnight - zoneOffsetMs(REPORT_TIME_ZONE, first);
+}
 
 /** Поля формы страницы = фильтры отчёта `contracts_deadlines`. */
 export const DEADLINES_FIELDS: readonly proposed_PageField[] = [
@@ -63,9 +100,13 @@ export const DEADLINES_FIELDS: readonly proposed_PageField[] = [
 
 const buildDeadlines: proposed_PageProvider = (ctx) => {
   const filters: Record<string, unknown> = { ...proposed_pageFormFilters(DEADLINES_FIELDS, ctx.params) };
-  // Поле `date` даёт начало суток UTC; отчёт сравнивает дату заключения с
-  // верхней границей периода включительно, поэтому «по» — конец суток.
-  if (typeof filters.endMs === 'number') filters.endMs += DAY_MS - 1;
+  // Поле `date` даёт начало суток UTC. Отчёт сравнивает дату заключения с
+  // границами периода и показывает даты в Europe/Moscow, поэтому границы
+  // переводятся в ту же зону: «с» — начало суток, «по» — конец суток.
+  if (typeof filters.startMs === 'number') filters.startMs = reportStartOfDay(filters.startMs);
+  if (typeof filters.endMs === 'number') {
+    filters.endMs = reportStartOfDay(filters.endMs + DAY_MS) - 1;
+  }
   const hasFilters = Object.keys(filters).length > 0;
 
   const view: proposed_PageView = {
