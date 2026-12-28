@@ -194,3 +194,69 @@ describe('страницы модулей', () => {
     expect(html).toContain('Сводка');
   });
 });
+
+describe('форма ввода параметров страницы', () => {
+  const FORM_VIEW: proposed_PageView = {
+    title: 'Фильтры',
+    blocks: [
+      {
+        kind: 'form',
+        title: 'Параметры',
+        fields: [
+          { name: 'q', label: 'Поиск <по номеру>', kind: 'text', hint: 'Часть номера' },
+          { name: 'startMs', label: 'Дата с', kind: 'date' },
+          { name: 'limit', label: 'Строк', kind: 'number' },
+          {
+            name: 'dueState',
+            label: 'Срок',
+            kind: 'select',
+            options: [
+              { value: 'all', label: 'Все' },
+              { value: 'overdue', label: 'Просроченные' },
+            ],
+          },
+          { name: 'flag', label: 'Только активные', kind: 'checkbox' },
+        ],
+      },
+    ],
+  };
+
+  const base = { reports: new Map<string, proposed_ReportResult>(), pageHref: (key: string) => `/p/${key}` };
+
+  it('рисует поля и подписи, значения берёт из параметров адреса', () => {
+    const html = renderPageBody(FORM_VIEW, {
+      ...base,
+      params: { q: 'Д-1', startMs: '2026-12-01', limit: '50', dueState: 'overdue', flag: 'true' },
+      formAction: '/p/reports.deadlines',
+    });
+    expect(html).toContain('<form class="page-form" method="get" action="/p/reports.deadlines">');
+    expect(html).toContain('<label for="field-q">Поиск &lt;по номеру&gt;</label>');
+    expect(html).toContain('<small class="hint">Часть номера</small>');
+    expect(html).toContain('<input type="text" id="field-q" name="q" value="Д-1">');
+    expect(html).toContain('<input type="date" id="field-startMs" name="startMs" value="2026-12-01">');
+    expect(html).toContain('<input type="number" id="field-limit" name="limit" value="50">');
+    expect(html).toContain('<option value="overdue" selected>Просроченные</option>');
+    expect(html).toContain('<input type="checkbox" id="field-flag" name="flag" value="true" checked>');
+    expect(html).toContain('>Построить<');
+    expect(html).toContain('<a class="button ghost" href="/p/reports.deadlines">Сбросить</a>');
+  });
+
+  it('без параметров форма пустая: флажок снят, у select выбрано «не задано»', () => {
+    const html = renderPageBody(FORM_VIEW, { ...base, params: {} });
+    expect(html).toContain('<option value="">— не задано —</option>');
+    expect(html).not.toContain(' checked>');
+    expect(html).toContain('<input type="hidden" name="flag" value="false">');
+  });
+
+  it('значения из адреса экранируются', () => {
+    const html = renderPageBody(FORM_VIEW, { ...base, params: { q: '"><script>alert(1)</script>' } });
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&quot;&gt;&lt;script&gt;');
+  });
+
+  it('без formAction форма отправляется на текущий адрес, кнопки «Сбросить» нет', () => {
+    const html = renderPageBody(FORM_VIEW, base);
+    expect(html).toContain('<form class="page-form" method="get">');
+    expect(html).not.toContain('Сбросить');
+  });
+});

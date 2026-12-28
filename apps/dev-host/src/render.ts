@@ -157,11 +157,18 @@ export interface ModulePageArgs {
   pageKey: string;
   view: proposed_PageView;
   reports: ReadonlyMap<string, proposed_ReportResult>;
+  /** Параметры адреса страницы — ими предзаполняются поля формы. */
+  params: Readonly<Record<string, string>>;
 }
 
 export function renderModulePage(args: ModulePageArgs): string {
   const body = `<section>
-${renderPageBody(args.view, { reports: args.reports, pageHref })}
+${renderPageBody(args.view, {
+  reports: args.reports,
+  pageHref,
+  params: args.params,
+  formAction: pageHref(args.pageKey),
+})}
 </section>`;
   return document(body, buildNav({ descriptors: args.descriptors, manifests: args.manifests, activePage: args.pageKey }));
 }

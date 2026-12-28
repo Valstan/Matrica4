@@ -47,7 +47,8 @@ function normalizeView(key: string, raw: unknown): proposed_PageResult {
       kind !== 'report' &&
       kind !== 'table' &&
       kind !== 'stats' &&
-      kind !== 'links'
+      kind !== 'links' &&
+      kind !== 'form'
     ) {
       return { ok: false, error: `страница ${key}: неизвестный вид блока blocks[${index}]` };
     }

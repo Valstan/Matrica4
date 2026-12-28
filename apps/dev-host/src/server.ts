@@ -150,7 +150,14 @@ async function handle(req: IncomingMessage, res: ServerResponse, options: DevSer
       res,
       200,
       'text/html; charset=utf-8',
-      renderModulePage({ descriptors, manifests, pageKey, view: result.view, reports }),
+      renderModulePage({
+        descriptors,
+        manifests,
+        pageKey,
+        view: result.view,
+        reports,
+        params: queryParams(url),
+      }),
       headOnly,
     );
     return;

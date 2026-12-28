@@ -187,6 +187,31 @@ describe('proposed_pages: загрузка вкладов и исполнени�
     await kernel.stop();
   });
 
+  it('блок формы ввода принимается ядром как известный вид', async () => {
+    const { base, modulesDir, stateDir } = makeStand();
+    stands.push(base);
+    writeModule(
+      modulesDir,
+      'demo',
+      OK_ENTRY,
+      { contributes: { pages: [{ id: 'filters', title: 'Фильтры', entry: 'filters.mjs' }] } },
+      {
+        'filters.mjs': `export default (ctx) => ({
+          title: 'Фильтры',
+          blocks: [
+            { kind: 'form', title: 'Параметры', fields: [{ name: 'q', label: 'Поиск', kind: 'text' }] },
+          ],
+        });`,
+      },
+    );
+    const kernel = new Kernel({ modulesDir, stateDir, log: () => {} });
+    expect((await kernel.start())[0]?.state).toBe('active');
+    const port = { async listEntities() { return []; }, async listRows() { return []; } };
+    const result = await kernel.pages.execute('demo.filters', { data: port, params: { q: '1' } });
+    expect(result).toMatchObject({ ok: true, view: { title: 'Фильтры' } });
+    await kernel.stop();
+  });
+
   it('отсутствующий файл entry страницы валит активацию модуля', async () => {
     const { base, modulesDir, stateDir } = makeStand();
     stands.push(base);
