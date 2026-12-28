@@ -18,7 +18,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Текущая версия API ядра (semver `major.minor.patch`). Только растёт. */
-export const CORE_API_VERSION = '0.3.0';
+export const CORE_API_VERSION = '0.4.0';
 
 /**
  * Сравнение semver-версий контракта: -1 | 0 | 1.
@@ -549,12 +549,55 @@ export interface proposed_PageLinksBlock {
   items: readonly proposed_PageLink[];
 }
 
+/** Вид поля формы страницы. */
+export type proposed_PageFieldKind = 'text' | 'number' | 'date' | 'select' | 'checkbox';
+
+/** Допустимое значение поля `select`. */
+export interface proposed_PageFieldOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Поле формы страницы.
+ *
+ * Значение поля приходит провайдеру в `proposed_PageContext.params` под своим
+ * именем. Форма отправляется `GET` на ту же страницу — записи нет: форма
+ * меняет только параметры адреса, поэтому ссылку на отфильтрованную страницу
+ * можно переслать.
+ */
+export interface proposed_PageField {
+  /** Имя параметра адреса (`?имя=значение`). */
+  name: string;
+  label: string;
+  kind: proposed_PageFieldKind;
+  /** Подсказка под подписью поля. */
+  hint?: string;
+  /** Допустимые значения `select`; значение вне списка игнорируется. */
+  options?: readonly proposed_PageFieldOption[];
+  /** Значение по умолчанию, если параметра в адресе нет. */
+  initial?: string;
+}
+
+/**
+ * Форма ввода параметров страницы: модуль только объявляет поля, оболочка
+ * рисует их сама. Кнопки отправки и сброса — тоже оболочка.
+ */
+export interface proposed_PageFormBlock {
+  kind: 'form';
+  title?: string;
+  fields: readonly proposed_PageField[];
+  submitLabel?: string;
+  resetLabel?: string;
+}
+
 export type proposed_PageBlock =
   | proposed_PageTextBlock
   | proposed_PageReportBlock
   | proposed_PageTableBlock
   | proposed_PageStatsBlock
-  | proposed_PageLinksBlock;
+  | proposed_PageLinksBlock
+  | proposed_PageFormBlock;
 
 /** Описание страницы: заголовок и блоки. Никакой разметки и никакого HTML. */
 export interface proposed_PageView {
@@ -574,6 +617,10 @@ export interface proposed_PageDescriptor {
 /** Что получает провайдер страницы: read-only порт данных и параметры запроса. */
 export interface proposed_PageContext {
   data: proposed_ReportDataPort;
+  /**
+   * Параметры адреса страницы. Если параметр пришёл несколько раз (форма с
+   * одинаковыми именами полей), оболочка берёт **последнее** значение.
+   */
   params: Readonly<Record<string, string>>;
 }
 
@@ -591,4 +638,86 @@ export interface proposed_PageRegistry {
   list(): readonly proposed_PageDescriptor[];
   has(key: string): boolean;
   execute(key: string, ctx: proposed_PageContext): Promise<proposed_PageResult>;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// proposed_* (Ф1.5 — формы ввода параметров страницы; только чтение)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const PAGE_FIELD_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const PAGE_FIELD_TRUE = ['1', 'true', 'on', 'yes'];
+const PAGE_FIELD_FALSE = ['0', 'false', 'off', 'no'];
+
+/**
+ * Значение поля формы в виде значения фильтра отчёта.
+ *
+ * `undefined` — поле не задано, в фильтры не попадает: пустая строка, мусор в
+ * адресе и значение `select` вне `options` одинаково означают «не задано».
+ *
+ * - `text` / `select` — строка без пробелов по краям;
+ * - `number` — конечное число;
+ * - `date` — миллисекунды начала суток **UTC** (`2026-12-28` → `Date.UTC(2026, 11, 28)`);
+ *   границы периода в своей таймзоне модуль достраивает сам;
+ * - `checkbox` — `true` / `false` по известным токенам; параметра нет, нет
+ *   `initial` или мусор — не задано.
+ */
+export function proposed_pageFieldValue(
+  field: proposed_PageField,
+  params: Readonly<Record<string, string>>,
+): unknown {
+  const raw = params[field.name] ?? field.initial;
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed === '') return undefined;
+
+  switch (field.kind) {
+    case 'checkbox': {
+      const token = trimmed.toLowerCase();
+      if (PAGE_FIELD_TRUE.includes(token)) return true;
+      if (PAGE_FIELD_FALSE.includes(token)) return false;
+      return undefined;
+    }
+    case 'number': {
+      const value = Number(trimmed);
+      return Number.isFinite(value) ? value : undefined;
+    }
+    case 'date': {
+      const match = PAGE_FIELD_DATE.exec(trimmed);
+      if (!match) return undefined;
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const ms = Date.UTC(year, month - 1, day);
+      const check = new Date(ms);
+      const sameDay =
+        check.getUTCFullYear() === year &&
+        check.getUTCMonth() === month - 1 &&
+        check.getUTCDate() === day;
+      return sameDay ? ms : undefined;
+    }
+    case 'select':
+      if (field.options && !field.options.some((option) => option.value === trimmed)) {
+        return undefined;
+      }
+      return trimmed;
+    case 'text':
+      return trimmed;
+  }
+}
+
+/**
+ * Фильтры отчёта из объявленных полей формы: только поля со значением.
+ * Модуль строит фильтры из `ctx.params` тем же набором полей, что объявил
+ * в блоке `form`, — форма и фильтры не расходятся.
+ */
+export function proposed_pageFormFilters(
+  fields: readonly proposed_PageField[],
+  params: Readonly<Record<string, string>>,
+): proposed_ReportFilters {
+  const filters: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = proposed_pageFieldValue(field, params);
+    if (value !== undefined) filters[field.name] = value;
+  }
+  return filters;
 }

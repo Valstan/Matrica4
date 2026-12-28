@@ -163,6 +163,12 @@ const STYLE = `
   h2.report { margin: 0 0 4px; font-size: 18px; }
   p.subtitle { margin: 0 0 12px; color: #6b7787; }
   form.filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  form.page-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; max-width: 340px; }
+  .field label { font-size: 12px; color: #4a5567; }
+  .field input, .field select { font: inherit; padding: 6px 8px; border: 1px solid #c9d1dc; border-radius: 4px; background: #fff; color: inherit; }
+  .field input[type="checkbox"] { width: 18px; height: 18px; padding: 0; align-self: flex-start; }
+  .field small.hint { font-size: 12px; color: #6b7787; }
   textarea { width: 100%; min-height: 74px; font: 12px/1.4 ui-monospace, Consolas, monospace; padding: 8px; border: 1px solid #c9d1dc; border-radius: 4px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   button, .button { font: inherit; padding: 6px 12px; border-radius: 4px; border: 1px solid #2f6fb7; background: #2f6fb7; color: #fff; cursor: pointer; text-decoration: none; }
@@ -193,7 +199,7 @@ const STYLE = `
   ul.links a { color: #2f6fb7; }
   @media print {
     body { background: #fff; }
-    header, nav, form.filters, .actions, .hints { display: none; }
+    header, nav, form.filters, form.page-form, .actions, .hints { display: none; }
     main { display: block; padding: 0; }
     section { border: none; padding: 0; }
     .table-wrap { max-height: none; overflow: visible; border: none; }

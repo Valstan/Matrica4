@@ -159,6 +159,8 @@ describe('proposed_pages: загрузка вкладов и исполнени�
           pages: [
             { id: 'no-title', title: 'Без заголовка', entry: 'noTitle.mjs' },
             { id: 'bad-block', title: 'Плохой блок', entry: 'badBlock.mjs' },
+            { id: 'bad-form', title: 'Кривая форма', entry: 'badForm.mjs' },
+            { id: 'bad-field', title: 'Кривое поле', entry: 'badField.mjs' },
             { id: 'not-object', title: 'Не объект', entry: 'notObject.mjs' },
           ],
         },
@@ -166,6 +168,8 @@ describe('proposed_pages: загрузка вкладов и исполнени�
       {
         'noTitle.mjs': `export default () => ({ blocks: [] });`,
         'badBlock.mjs': `export default () => ({ title: 'X', blocks: [{ kind: 'iframe' }] });`,
+        'badForm.mjs': `export default () => ({ title: 'X', blocks: [{ kind: 'form', title: 'Ф' }] });`,
+        'badField.mjs': `export default () => ({ title: 'X', blocks: [{ kind: 'form', fields: [{ name: 'q' }] }] });`,
         'notObject.mjs': `export default () => 'строка';`,
       },
     );
@@ -180,10 +184,43 @@ describe('proposed_pages: загрузка вкладов и исполнени�
       ok: false,
       error: expect.stringContaining('неизвестный вид блока'),
     });
+    expect(await kernel.pages.execute('demo.bad-form', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('без массива fields'),
+    });
+    expect(await kernel.pages.execute('demo.bad-field', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('некорректное поле формы'),
+    });
     expect(await kernel.pages.execute('demo.not-object', { data: port, params: {} })).toMatchObject({
       ok: false,
       error: expect.stringContaining('не объект'),
     });
+    await kernel.stop();
+  });
+
+  it('блок формы ввода принимается ядром как известный вид', async () => {
+    const { base, modulesDir, stateDir } = makeStand();
+    stands.push(base);
+    writeModule(
+      modulesDir,
+      'demo',
+      OK_ENTRY,
+      { contributes: { pages: [{ id: 'filters', title: 'Фильтры', entry: 'filters.mjs' }] } },
+      {
+        'filters.mjs': `export default (ctx) => ({
+          title: 'Фильтры',
+          blocks: [
+            { kind: 'form', title: 'Параметры', fields: [{ name: 'q', label: 'Поиск', kind: 'text' }] },
+          ],
+        });`,
+      },
+    );
+    const kernel = new Kernel({ modulesDir, stateDir, log: () => {} });
+    expect((await kernel.start())[0]?.state).toBe('active');
+    const port = { async listEntities() { return []; }, async listRows() { return []; } };
+    const result = await kernel.pages.execute('demo.filters', { data: port, params: { q: '1' } });
+    expect(result).toMatchObject({ ok: true, view: { title: 'Фильтры' } });
     await kernel.stop();
   });
 

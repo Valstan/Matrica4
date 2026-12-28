@@ -211,6 +211,37 @@ describe('оболочка', () => {
       await stand.close();
     }
   });
+  it('HTTP: форма страницы, параметры и дубликаты параметров', async () => {
+    const stand = await startStand();
+    try {
+      const contracts = (html: string): number =>
+        Number(/contracts: <b>([\d\s]+)<\/b>/.exec(html)?.[1]?.replace(/\s/g, '') ?? '-1');
+
+      const plain = await fetch(`${stand.base}/p/reports.deadlines`);
+      expect(plain.status).toBe(200);
+      const plainHtml = await plain.text();
+      expect(plainHtml).toContain('<form class="page-form" method="get" action="/p/reports.deadlines">');
+      expect(plainHtml).toContain('<label for="field-1-dueState">Срок исполнения</label>');
+
+      const filtered = await fetch(`${stand.base}/p/reports.deadlines?dueState=overdue`);
+      const filteredHtml = await filtered.text();
+      expect(filteredHtml).toContain('<option value="overdue" selected>Просроченные</option>');
+      expect(contracts(filteredHtml)).toBeLessThan(contracts(plainHtml));
+
+      // Дубликаты параметров: оболочка берёт последнее значение.
+      const duplicate = await fetch(
+        `${stand.base}/p/reports.deadlines?dueState=all&dueState=overdue`,
+      );
+      const duplicateHtml = await duplicate.text();
+      expect(duplicateHtml).toContain('<option value="overdue" selected>Просроченные</option>');
+      expect(contracts(duplicateHtml)).toBe(contracts(filteredHtml));
+
+      const garbage = await fetch(`${stand.base}/p/reports.deadlines?dueState=nope`);
+      expect(contracts(await garbage.text())).toBe(contracts(plainHtml));
+    } finally {
+      await stand.close();
+    }
+  });
 });
 
 describe('рендер и разбор фильтров', () => {
