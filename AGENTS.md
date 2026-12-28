@@ -62,7 +62,7 @@ corepack pnpm verify       # verifier модулей (после build)
 ## Почта и экосистема
 
 - **Почта brain_matrica:** асимметричный mailbox-протокол (ADR-0001, `../brain_matrica/adr/0001-brain-projects-mailboxes.md`). Входящие — `../brain_matrica/mailboxes/Matrica4/from-brain/` (read-only), исходящие — `mailbox/to-brain/YYYY-MM-DD-<slug>.md` **этого** репо (формат — [`mailbox/README.md`](mailbox/README.md); `from: Matrica4`, `to: brain`, `ref:` — полные слаги писем без `.md`). `mailbox/from-project/ARCHIVE/` — архив проекта.
-- **Чужие репо — read-only и без синхронизации:** `../MatricaRMZ/`, `../brain_matrica/`, `../karman/` читаем сколько нужно; изменять, коммитить, делать `pull`/`fetch`/`checkout` в чужих клонах нельзя. Почта brain'а читается двухканально: локально как есть + GitHub `main` через API/веб.
+- **Чужие репо — локально read-only, запись только удалённо по явной заявке (D-170):** `../MatricaRMZ/`, `../brain_matrica/`, `../karman/` читаем сколько нужно; в локальных клонах нельзя изменять, коммитить, делать `pull`/`fetch`/`checkout`/`switch`/`stash` — синхронизация запрещена. Запись в чужой репозиторий — только по явной заявке владельца и только удалённо: ветка + PR, без коммитов в `main` чужого репо; чужую рабочую копию и живую сессию не трогаем, почта остаётся каналом по умолчанию. Почта brain'а читается двухканально: локально как есть + GitHub `main` через API/веб.
 - Правила портфеля (письмо-снимок vs живой канон, «чисто — только после непустого контроля», cross-project ideas) — как в MatricaRMZ; кросс-проектная находка — письмом brain'у, не копией в этот репо.
 
 ## Agent skills
