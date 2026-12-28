@@ -4,7 +4,7 @@
 
 **Status:** ACTIVE
 **Updated:** 2026-12-28 (ассистент — система мозга проекта по промту КАРМАНА #197, docs-only; следующий шаг — прогнать одно задание через систему, кандидат — `ui-shell`, формы ввода и действия)
-**Branch:** `docs/brain-system-prompt-197` (от `main` @ `3080523`; push/PR — по слову владельца)
+**Branch:** `docs/brain-system-prompt-197` (от `main` @ `3080523`; PR #13 открыт, слияние — по слову владельца)
 
 ## Текущая нитка
 
@@ -38,7 +38,7 @@
 ## Что не забыть
 
 - D-190: канал промтов работает; 28.12.2026 доступ выставлен (адрес канала и токен раздела — в переменных окружения пользователя, значения вне репозитория). Живой промт #197 прочитан и показан владельцу. Открыто: место постоянного клиента канала и нужно ли убирать токен из окружения — `docs/pending/d190-karman-prompts-channel.md`.
-- Почта brain'а: ответы и ack — `mailbox/to-brain/2026-12-27-f1-warehouse-reports-merged.md`, `2026-12-28-f1-warehouse-journal-and-audit-merged.md`, `2026-12-28-canon-foreign-repo-write-ack.md`. Директива `2026-12-24-canon-write-to-foreign-repo-on-request` **применена** 28.12.2026.
+- Почта brain'а: ответы и ack — `mailbox/to-brain/2026-12-27-f1-warehouse-reports-merged.md`, `2026-12-28-f1-warehouse-journal-and-audit-merged.md`, `2026-12-28-canon-foreign-repo-write-ack.md`; по промту #197 — `mailbox/to-brain/2026-12-28-prompt-197-brain-system.md`. Директива `2026-12-24-canon-write-to-foreign-repo-on-request` **применена** 28.12.2026.
 - Не делать релизы/деплой/установщики/подключение к прод-БД из Matrica4 (гейт поколений).
 - Локальные клоны `../MatricaRMZ`, `../brain_matrica`, `../karman` — read-only, без sync; запись в чужой репо — только по явной заявке владельца и только удалённо (ветка + PR).
 - Push/PR/слияние — только по слову владельца.
