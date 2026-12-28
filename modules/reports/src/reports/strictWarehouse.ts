@@ -5,20 +5,21 @@ import type {
 import { isLiveRow, rowNumber, rowText } from './strictContracts.js';
 
 /**
- * Строгие читатели склада: журнал движений, номенклатура и справочник
+ * Строгие читатели склада: журнал движений, остатки, номенклатура и справочник
  * складских локаций v3.
  *
  * Источник — строгие таблицы, а не EAV: `erp_reg_stock_movements`,
- * `erp_nomenclature` и `warehouse_locations` (клиентская реплика справочника
- * локаций появилась в v3 07.09.2026, до этого он приходил только по сети).
- * EAV остаётся вторым источником и нужен там, где строгой таблицы нет —
- * например, номер двигателя в карточке `engine`.
+ * `erp_reg_stock_balance`, `erp_nomenclature` и `warehouse_locations` (клиентская
+ * реплика справочника локаций появилась в v3 07.09.2026, до этого он приходил
+ * только по сети). EAV остаётся вторым источником и нужен там, где строгой
+ * таблицы нет — например, номер двигателя в карточке `engine`.
  *
  * Колонки читаются по именам таблиц v3 (`snake_case`). Служебные колонки
  * синка читателю не нужны; soft-delete отсекается там, где он есть.
  */
 
 export const STRICT_STOCK_MOVEMENTS_TABLE = 'erp_reg_stock_movements';
+export const STRICT_STOCK_BALANCE_TABLE = 'erp_reg_stock_balance';
 export const STRICT_NOMENCLATURE_TABLE = 'erp_nomenclature';
 export const STRICT_WAREHOUSE_LOCATIONS_TABLE = 'warehouse_locations';
 
@@ -49,6 +50,26 @@ export interface NomenclatureItem {
   id: string;
   code: string;
   name: string;
+  /**
+   * Спека позиции как есть (`spec_json` v3). Нужна там, где позиция — зеркало
+   * карточки детали (`source='part'` + `partId`): без неё остаток по номенклатуре
+   * не с чем сопоставить с остатком по карточке.
+   */
+  specJson: string | null;
+}
+
+/** Строка остатков по складу (`erp_reg_stock_balance` v3). */
+export interface StockBalance {
+  id: string;
+  /** Пустая строка — строка заведена только по карточке детали (legacy-контур). */
+  nomenclatureId: string;
+  /** Пустая строка — строка заведена только по номенклатуре. */
+  partCardId: string;
+  /** Пустая строка — склад не указан; отчёт считает это основным складом. */
+  warehouseLocationId: string;
+  qty: number;
+  reservedQty: number;
+  updatedAt: number;
 }
 
 export interface WarehouseLocation {
@@ -110,9 +131,35 @@ export async function loadNomenclature(
       id,
       code: rowText(row, 'code'),
       name: rowText(row, 'name'),
+      specJson: optionalText(row, 'spec_json'),
     });
   }
   return byId;
+}
+
+/**
+ * Остатки по складам целиком. Таблицы без soft-delete: колонки `deleted_at` в
+ * схеме v3 у `erp_reg_stock_balance` нет. Одна строка несёт либо номенклатуру,
+ * либо карточку детали, либо оба указателя сразу — это и есть предмет аудита
+ * двойного учёта, поэтому схлопывать строки здесь нельзя.
+ */
+export async function loadStockBalances(
+  data: proposed_ReportDataPort,
+): Promise<readonly StockBalance[]> {
+  const rows = await data.listRows(STRICT_STOCK_BALANCE_TABLE);
+  return Object.freeze(
+    rows
+      .map((row) => ({
+        id: rowText(row, 'id'),
+        nomenclatureId: rowText(row, 'nomenclature_id'),
+        partCardId: rowText(row, 'part_card_id'),
+        warehouseLocationId: rowText(row, 'warehouse_location_id'),
+        qty: rowNumber(row, 'qty') ?? 0,
+        reservedQty: rowNumber(row, 'reserved_qty') ?? 0,
+        updatedAt: rowNumber(row, 'updated_at') ?? 0,
+      }))
+      .filter((balance) => balance.id !== ''),
+  );
 }
 
 /**

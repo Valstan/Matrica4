@@ -7,12 +7,19 @@ import type {
 } from '@matrica4/contract';
 import buildDefectReturns from '../reports/defectReturnsSummary.js';
 import buildMovementIntegrity from '../reports/movementIntegrityAudit.js';
+import buildPartMovementJournal from '../reports/partMovementJournal.js';
+import buildStockPathAudit from '../reports/warehouseStockPathAudit.js';
 import buildWorkshopThroughput from '../reports/workshopThroughput.js';
 import {
   HUMAN_LABEL_DASH,
   REPORT_ROW_LIMIT_DEFAULT,
   UNKNOWN_ENGINE_NUMBER_LABEL,
+  buildFullNameByLogin,
+  directionLabel,
   movementTypeLabel,
+  partMirrorId,
+  performerLabel,
+  readNomenclatureSpec,
   rowLimitNote,
   warehouseLocationLabel,
 } from '../reports/warehouseHelpers.js';
@@ -53,6 +60,7 @@ interface MovementSeed {
   reason?: string;
   prevHash?: string;
   selfHash?: string;
+  performedBy?: string;
 }
 
 function movement(seed: MovementSeed): Row {
@@ -68,7 +76,7 @@ function movement(seed: MovementSeed): Row {
     counterparty_id: null,
     reason: seed.reason ?? null,
     performed_at: seed.performedAt,
-    performed_by: 'local',
+    performed_by: seed.performedBy ?? 'local',
     prev_hash: seed.prevHash ?? null,
     self_hash: seed.selfHash ?? null,
     created_at: seed.performedAt,
@@ -315,4 +323,347 @@ test('подписи склада: типы движений, локации и 
   assert.equal(rowLimitNote(REPORT_ROW_LIMIT_DEFAULT - 1, 'журнал движений'), null);
   const note = rowLimitNote(REPORT_ROW_LIMIT_DEFAULT, 'журнал движений');
   assert.ok(note?.includes('журнал движений'));
+});
+
+test('подписи журнала: направление, исполнитель и зеркало номенклатуры', () => {
+  assert.equal(directionLabel('in'), 'Приход');
+  assert.equal(directionLabel('out'), 'Расход');
+  assert.equal(directionLabel('sideways'), 'sideways');
+  assert.equal(directionLabel(''), HUMAN_LABEL_DASH);
+
+  const byLogin = buildFullNameByLogin([
+    { id: 'emp-1', attrs: { login: 'User001', full_name: 'Иванов Иван' } },
+    { id: 'emp-2', attrs: { login: 'user002' } },
+    { id: 'emp-3', attrs: { full_name: 'Без логина' } },
+  ]);
+  assert.equal(performerLabel(byLogin, 'user001'), 'Иванов Иван');
+  assert.equal(performerLabel(byLogin, 'USER002'), 'user002');
+  assert.equal(performerLabel(byLogin, 'local'), 'Локальный клиент');
+  assert.equal(performerLabel(byLogin, 'web-admin'), 'Веб-администратор');
+  assert.equal(performerLabel(byLogin, 'kranovshik'), 'kranovshik');
+  assert.equal(performerLabel(byLogin, ''), HUMAN_LABEL_DASH);
+
+  // Зеркало карточки детали: плоская спека и историческая вложенная под `raw`.
+  assert.equal(partMirrorId(JSON.stringify({ source: 'part', partId: 'part-1' })), 'part-1');
+  assert.equal(
+    partMirrorId(
+      JSON.stringify({
+        raw: JSON.stringify({ source: 'part', partId: 'part-2' }),
+        propertyValues: {},
+      }),
+    ),
+    'part-2',
+  );
+  assert.equal(partMirrorId(JSON.stringify({ source: 'product', productId: 'p' })), null);
+  assert.equal(partMirrorId(JSON.stringify({ source: 'part', partId: '  ' })), null);
+  assert.equal(partMirrorId('{не json'), null);
+  assert.equal(partMirrorId(null), null);
+  // Вложенная спека разворачивается, внешние поля важнее внутренних.
+  assert.deepEqual(
+    readNomenclatureSpec(JSON.stringify({ raw: JSON.stringify({ source: 'part' }), source: 'product' })),
+    { source: 'product' },
+  );
+});
+
+// ── Журнал движений деталей ────────────────────────────────────────────────
+
+test('журнал движений: порядок по времени, подписи и итоги', async () => {
+  const result = await buildPartMovementJournal(makePort(), undefined);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.reportId, 'part_movement_journal');
+  assert.equal(result.columns.length, 12);
+  assert.equal(result.subtitle, 'Записей: 7');
+  assert.deepEqual(result.totals, { totalQty: 28, movements: 7 });
+
+  // Свежие движения — сверху.
+  assert.deepEqual(
+    result.rows.map((row) => row.performedAt),
+    [7_000, 6_000, 5_000, 4_000, 3_000, 2_000, 1_000],
+  );
+
+  const newest = result.rows[0];
+  assert.equal(newest?.warehouseLabel, 'Цех № 2 — ремонт');
+  assert.equal(newest?.direction, 'Приход');
+  assert.equal(newest?.movementTypeLabel, 'Ремонт: приход на склад цеха');
+  assert.equal(newest?.nomenclatureName, 'Гильза цилиндра');
+  assert.equal(newest?.nomenclatureCode, 'НМ-0001');
+  // Двигателя нет — прочерк, а не «(без номера)».
+  assert.equal(newest?.engineLabel, HUMAN_LABEL_DASH);
+
+  const defectReturn = result.rows.find((row) => row.performedAt === 4_000);
+  assert.equal(defectReturn?.engineLabel, 'ДВ-0001');
+  assert.equal(defectReturn?.reason, 'Трещина корпуса');
+  assert.equal(defectReturn?.movementTypeLabel, 'Возврат → ремфонд (доработка)');
+
+  const scrapReturn = result.rows.find((row) => row.performedAt === 5_000);
+  assert.equal(scrapReturn?.engineLabel, UNKNOWN_ENGINE_NUMBER_LABEL);
+  assert.equal(scrapReturn?.direction, 'Приход');
+
+  // Документных колонок порт не отдаёт — прочерк и сноска с причиной.
+  assert.equal(newest?.documentDocNo, HUMAN_LABEL_DASH);
+  assert.equal(newest?.documentDocType, HUMAN_LABEL_DASH);
+  assert.ok(result.footerNotes?.some((item) => item.includes('erp_document_headers')));
+  assert.ok(result.footerNotes?.some((item) => item.includes('EAV')));
+});
+
+test('журнал движений: фильтры периода, склада, типа, двигателя и детали', async () => {
+  const byType = await buildPartMovementJournal(makePort(), { movementTypes: ['repair_in'] });
+  assert.equal(byType.ok, true);
+  if (byType.ok) {
+    assert.equal(byType.rows.length, 4);
+    assert.deepEqual(byType.totals, { totalQty: 18, movements: 4 });
+  }
+
+  const byWarehouse = await buildPartMovementJournal(makePort(), { warehouseIds: ['loc-ws-01'] });
+  assert.equal(byWarehouse.ok, true);
+  if (byWarehouse.ok) {
+    assert.equal(byWarehouse.rows.length, 2);
+    assert.equal(
+      byWarehouse.rows.every((row) => row.warehouseLabel === 'Цех № 1 — разборка'),
+      true,
+    );
+  }
+
+  // Фильтр «№ двигателя» принимает и номер карточки, и id.
+  const byEngineNumber = await buildPartMovementJournal(makePort(), { engineId: 'ДВ-0001' });
+  assert.equal(byEngineNumber.ok, true);
+  if (byEngineNumber.ok) {
+    assert.equal(byEngineNumber.rows.length, 1);
+    assert.equal(byEngineNumber.rows[0]?.performedAt, 4_000);
+  }
+  const byEngineId = await buildPartMovementJournal(makePort(), { engineId: 'e2' });
+  assert.equal(byEngineId.ok, true);
+  if (byEngineId.ok) assert.equal(byEngineId.rows.length, 1);
+
+  const bySearch = await buildPartMovementJournal(makePort(), { nomenclatureSearch: 'ПОРШЕНЬ' });
+  assert.equal(bySearch.ok, true);
+  if (bySearch.ok) {
+    assert.equal(bySearch.rows.length, 2);
+    assert.equal(bySearch.rows.every((row) => row.nomenclatureName === 'Поршень'), true);
+  }
+
+  const inPeriod = await buildPartMovementJournal(makePort(), { startMs: 6_500 });
+  assert.equal(inPeriod.ok, true);
+  if (inPeriod.ok) assert.equal(inPeriod.rows.length, 1);
+
+  const empty = await buildPartMovementJournal(makePort(), { endMs: 500 });
+  assert.equal(empty.ok, true);
+  if (empty.ok) {
+    assert.equal(empty.rows.length, 0);
+    assert.equal(empty.subtitle, 'Нет движений по фильтру');
+  }
+});
+
+test('журнал движений: исполнители и неизвестная локация', async () => {
+  const port = portWith(
+    {
+      employee: [entity('emp-1', 'employee', { login: 'user001', full_name: 'Иванов Иван' })],
+    },
+    {
+      erp_nomenclature: NOMENCLATURE,
+      warehouse_locations: LOCATIONS,
+      erp_reg_stock_movements: [
+        movement({
+          id: 'p1', performedAt: 1_000, movementType: 'receipt', location: 'loc-default',
+          nomenclatureId: 'nom-1', qty: 1, direction: 'in', performedBy: 'USER001',
+        }),
+        movement({
+          id: 'p2', performedAt: 2_000, movementType: 'receipt', location: 'loc-default',
+          nomenclatureId: 'nom-1', qty: 1, direction: 'in', performedBy: 'local',
+        }),
+        movement({
+          id: 'p3', performedAt: 3_000, movementType: 'receipt', location: 'loc-default',
+          nomenclatureId: 'nom-1', qty: 1, direction: 'in', performedBy: 'web-admin',
+        }),
+        movement({
+          id: 'p4', performedAt: 4_000, movementType: 'receipt', location: 'loc-default',
+          nomenclatureId: 'nom-1', qty: 1, direction: 'in', performedBy: 'kranovshik',
+        }),
+        movement({
+          id: 'p5', performedAt: 5_000, movementType: 'receipt', location: 'loc-unknown',
+          nomenclatureId: 'nom-1', qty: 1, direction: 'in', performedBy: '',
+        }),
+      ],
+    },
+  );
+  const result = await buildPartMovementJournal(port, undefined);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const byTime = new Map(result.rows.map((row) => [row.performedAt, row]));
+  // Логин в журнале может быть в любом регистре — ФИО находится в любом случае.
+  assert.equal(byTime.get(1_000)?.performedBy, 'Иванов Иван');
+  assert.equal(byTime.get(2_000)?.performedBy, 'Локальный клиент');
+  assert.equal(byTime.get(3_000)?.performedBy, 'Веб-администратор');
+  // Неизвестный логин остаётся видимым: прочерк прятал бы след.
+  assert.equal(byTime.get(4_000)?.performedBy, 'kranovshik');
+  assert.equal(byTime.get(5_000)?.performedBy, HUMAN_LABEL_DASH);
+  // Локации нет в справочнике — прочерк, а не её идентификатор.
+  assert.equal(byTime.get(5_000)?.warehouseLabel, HUMAN_LABEL_DASH);
+});
+
+// ── Аудит двойного учёта ───────────────────────────────────────────────────
+
+const MIRROR_NOMENCLATURE: Row[] = [
+  {
+    id: 'nom-m1',
+    code: 'НМ-1',
+    name: 'Гильза цилиндра (зеркало)',
+    spec_json: JSON.stringify({ source: 'part', partId: 'part-1' }),
+    deleted_at: null,
+  },
+  {
+    id: 'nom-m2',
+    code: 'НМ-2',
+    name: 'Поршень (зеркало)',
+    spec_json: JSON.stringify({
+      raw: JSON.stringify({ source: 'part', partId: 'part-2' }),
+      propertyValues: {},
+    }),
+    deleted_at: null,
+  },
+  {
+    id: 'nom-m3',
+    code: 'НМ-3',
+    name: 'Не зеркало детали',
+    spec_json: JSON.stringify({ source: 'product', productId: 'prod-1' }),
+    deleted_at: null,
+  },
+  {
+    id: 'nom-m4',
+    code: 'НМ-4',
+    name: 'Сломанная спека',
+    spec_json: '{не json',
+    deleted_at: null,
+  },
+];
+
+const BALANCES: Row[] = [
+  // Двойной учёт: зеркало и карточка на одном складе, остатки разные.
+  {
+    id: 'b1', nomenclature_id: 'nom-m1', part_card_id: null,
+    warehouse_location_id: 'loc-default', qty: 10, reserved_qty: 2, updated_at: 1,
+  },
+  {
+    id: 'b2', nomenclature_id: null, part_card_id: 'part-1',
+    warehouse_location_id: 'loc-default', qty: 7, reserved_qty: 0, updated_at: 1,
+  },
+  // Только номенклатура-зеркало.
+  {
+    id: 'b3', nomenclature_id: 'nom-m2', part_card_id: null,
+    warehouse_location_id: 'loc-ws-01', qty: 5, reserved_qty: 0, updated_at: 1,
+  },
+  // Только карточка детали, склад не указан — основной склад.
+  {
+    id: 'b4', nomenclature_id: null, part_card_id: 'part-3',
+    warehouse_location_id: null, qty: 4, reserved_qty: 0, updated_at: 1,
+  },
+  // Только карточка детали на утиле.
+  {
+    id: 'b5', nomenclature_id: null, part_card_id: 'part-4',
+    warehouse_location_id: 'loc-scrap', qty: 3, reserved_qty: 0, updated_at: 1,
+  },
+  // Не зеркало детали и сломанная спека в аудит не попадают.
+  {
+    id: 'b6', nomenclature_id: 'nom-m3', part_card_id: null,
+    warehouse_location_id: 'loc-default', qty: 9, reserved_qty: 0, updated_at: 1,
+  },
+  {
+    id: 'b7', nomenclature_id: 'nom-m4', part_card_id: null,
+    warehouse_location_id: 'loc-default', qty: 9, reserved_qty: 0, updated_at: 1,
+  },
+  // Резерв больше остатка: доступный остаток нулевой, строка в аудит не попадает.
+  {
+    id: 'b8', nomenclature_id: null, part_card_id: 'part-5',
+    warehouse_location_id: 'loc-scrap', qty: 2, reserved_qty: 5, updated_at: 1,
+  },
+];
+
+function makeAuditPort(): proposed_ReportDataPort {
+  return portWith(
+    {
+      part: [
+        entity('part-1', 'part', { name: 'Гильза цилиндра' }),
+        entity('part-2', 'part', { article: 'ДТ-0002' }),
+        entity('part-3', 'part', {}),
+        entity('part-4', 'part', { name: 'Клапан' }),
+      ],
+    },
+    {
+      erp_nomenclature: MIRROR_NOMENCLATURE,
+      erp_reg_stock_balance: BALANCES,
+    },
+  );
+}
+
+test('двойной учёт: три вида расхождений, резерв и подписи деталей', async () => {
+  const result = await buildStockPathAudit(makeAuditPort(), undefined);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.reportId, 'warehouse_stock_path_audit');
+  assert.equal(result.columns.length, 7);
+  assert.equal(result.subtitle, 'Все склады');
+  assert.deepEqual(result.totals, { dualPathRows: 1, nomOnlyRows: 1, partOnlyRows: 2 });
+  assert.equal(result.rows.length, 4);
+
+  const dual = result.rows.find((row) => row.partId === 'part-1');
+  assert.equal(dual?.issueKind, 'двойной_учёт');
+  assert.equal(dual?.warehouseId, 'loc-default');
+  // Резерв вычитается: 10 − 2 = 8 по номенклатуре, 7 по карточке.
+  assert.equal(dual?.nomenclatureQty, 8);
+  assert.equal(dual?.partCardQty, 7);
+  assert.equal(dual?.partLabel, 'Гильза цилиндра');
+  assert.ok(String(dual?.note).includes('дважды'));
+
+  const nomenclatureOnly = result.rows.find((row) => row.partId === 'part-2');
+  assert.equal(nomenclatureOnly?.issueKind, 'только_номенклатура');
+  assert.equal(nomenclatureOnly?.nomenclatureQty, 5);
+  assert.equal(nomenclatureOnly?.partCardQty, 0);
+  // Карточка детали известна только по артикулу — подпись берётся из EAV.
+  assert.equal(nomenclatureOnly?.partLabel, 'ДТ-0002');
+
+  const noWarehouse = result.rows.find((row) => row.partId === 'part-3');
+  assert.equal(noWarehouse?.issueKind, 'только_part_card');
+  // Склад не указан — строка относится к основному складу.
+  assert.equal(noWarehouse?.warehouseId, 'default');
+  assert.equal(noWarehouse?.partLabel, '(без названия)');
+
+  const scrap = result.rows.find((row) => row.partId === 'part-4');
+  assert.equal(scrap?.issueKind, 'только_part_card');
+  assert.equal(scrap?.partLabel, 'Клапан');
+  // Строка с резервом больше остатка в отчёт не попадает.
+  assert.equal(result.rows.some((row) => row.partId === 'part-5'), false);
+
+  // Коды вида — как в v3, сортировка по виду, затем по подписи.
+  assert.deepEqual(
+    result.rows.map((row) => row.issueKind),
+    ['двойной_учёт', 'только_номенклатура', 'только_part_card', 'только_part_card'],
+  );
+  assert.ok(result.footerNotes?.some((item) => item.includes('reserved_qty')));
+});
+
+test('двойной учёт: фильтр складов и недоступная таблица остатков', async () => {
+  const workshop = await buildStockPathAudit(makeAuditPort(), { warehouseIds: ['loc-ws-01'] });
+  assert.equal(workshop.ok, true);
+  if (workshop.ok) {
+    assert.equal(workshop.subtitle, 'Отфильтровано складов: 1');
+    assert.deepEqual(workshop.totals, { dualPathRows: 0, nomOnlyRows: 1, partOnlyRows: 0 });
+    assert.equal(workshop.rows.length, 1);
+  }
+
+  // Фильтр сравнивается с ключом склада, а строка без склада — это `default`.
+  const defaultWarehouse = await buildStockPathAudit(makeAuditPort(), {
+    warehouseIds: ['default'],
+  });
+  assert.equal(defaultWarehouse.ok, true);
+  if (defaultWarehouse.ok) {
+    assert.equal(defaultWarehouse.rows.length, 1);
+    assert.equal(defaultWarehouse.rows[0]?.partId, 'part-3');
+  }
+
+  // Без остатков аудит не имеет смысла: пустой отчёт выглядел бы как «расхождений нет».
+  const withoutBalances = portWith({}, { erp_nomenclature: MIRROR_NOMENCLATURE });
+  const unavailable = await buildStockPathAudit(withoutBalances, undefined);
+  assert.equal(unavailable.ok, false);
+  if (!unavailable.ok) assert.ok(unavailable.error.includes('erp_reg_stock_balance'));
 });

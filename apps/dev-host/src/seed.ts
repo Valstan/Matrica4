@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
  * Данные ВЫДУМАНЫЕ (не прод, не клиентские реплики) и детерминированные:
  * один и тот же `seed` даёт один и тот же набор. Схема повторяет то, что читает
  * порт отчётов: EAV-четвёрку v3 (`entity_types`, `entities`, `attribute_defs`,
- * `attribute_values`) и три строгие таблицы из белого списка адаптера.
+ * `attribute_values`) и строгие таблицы из белого списка адаптера.
  *
  * Идентификаторы и ИНН — заведомо не настоящие: ИНН начинается с «00»
  * (несуществующий код региона), счета/ИГК — с буквенного префикса.
@@ -41,8 +41,9 @@ export const DEMO_ALLOWED_TABLES = [
   'erp_counterparties',
   'erp_contract_payment_slots',
   'erp_contract_payments',
-  // Склад: журнал движений, номенклатура и справочник локаций (форма v3).
+  // Склад: журнал движений, остатки, номенклатура и справочник локаций (форма v3).
   'erp_reg_stock_movements',
+  'erp_reg_stock_balance',
   'erp_nomenclature',
   'warehouse_locations',
 ] as const;
@@ -73,6 +74,8 @@ export interface SeedStats {
   warehouseLocations: number;
   /** Записи журнала складских движений `erp_reg_stock_movements`. */
   stockMovements: number;
+  /** Строки остатков `erp_reg_stock_balance` (номенклатура и карточки деталей). */
+  stockBalances: number;
 }
 
 /** ISO-дата `yyyy-mm-dd` из epoch ms — форма колонки `erp_contract_payments.date`. */
@@ -182,6 +185,7 @@ export function createDemoSchema(db: DatabaseSync): void {
     DROP TABLE IF EXISTS erp_contracts;
     DROP TABLE IF EXISTS erp_counterparties;
     DROP TABLE IF EXISTS erp_reg_stock_movements;
+    DROP TABLE IF EXISTS erp_reg_stock_balance;
     DROP TABLE IF EXISTS erp_nomenclature;
     DROP TABLE IF EXISTS warehouse_locations;
 
@@ -246,6 +250,13 @@ export function createDemoSchema(db: DatabaseSync): void {
       direction TEXT NOT NULL, engine_id TEXT, counterparty_id TEXT, reason TEXT,
       performed_at INTEGER NOT NULL, performed_by TEXT, prev_hash TEXT, self_hash TEXT,
       created_at INTEGER NOT NULL
+    );
+    -- Остатки: строка несёт либо номенклатуру, либо карточку детали, либо оба
+    -- указателя. Soft-delete у таблицы нет; уникальность — по (указатель, склад).
+    CREATE TABLE erp_reg_stock_balance (
+      id TEXT PRIMARY KEY, nomenclature_id TEXT, part_card_id TEXT,
+      warehouse_location_id TEXT, qty INTEGER NOT NULL DEFAULT 0,
+      reserved_qty INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
     );
   `);
 }
@@ -478,8 +489,13 @@ export function seedDemoData(db: DatabaseSync, options: SeedOptions = {}): SeedS
   );
   const insertNomenclature = db.prepare(
     `INSERT INTO erp_nomenclature (
-       id, code, name, item_type, category, is_active, created_at, updated_at, deleted_at
-     ) VALUES (?, ?, ?, 'material', 'part', 1, ?, ?, NULL)`,
+       id, code, name, spec_json, item_type, category, is_active, created_at, updated_at, deleted_at
+     ) VALUES (?, ?, ?, ?, 'material', 'part', 1, ?, ?, NULL)`,
+  );
+  const insertBalance = db.prepare(
+    `INSERT INTO erp_reg_stock_balance (
+       id, nomenclature_id, part_card_id, warehouse_location_id, qty, reserved_qty, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
   const insertMovement = db.prepare(
     `INSERT INTO erp_reg_stock_movements (
@@ -512,6 +528,7 @@ export function seedDemoData(db: DatabaseSync, options: SeedOptions = {}): SeedS
 
   // ── Сотрудники ────────────────────────────────────────────────────────────
   const employeeIds: string[] = [];
+  const employeeLogins: string[] = [];
   const employeeSurnames = new Map<string, string>();
   const employeesTotal = count(60);
   for (let i = 1; i <= employeesTotal; i += 1) {
@@ -534,6 +551,11 @@ export function seedDemoData(db: DatabaseSync, options: SeedOptions = {}): SeedS
     employeeIds.push(id);
     w.entity(id, 'employee', hiredAt);
     w.attr(id, 'employee', 'full_name', fullName);
+    // Логин нужен журналу движений: `performed_by` хранит учётку, а оператору
+    // показывают ФИО.
+    const login = `user${pad(i, 3)}`;
+    employeeLogins.push(login);
+    w.attr(id, 'employee', 'login', login);
     w.attr(id, 'employee', 'personnel_number', `ТАБ-${pad(i, 4)}`);
     w.attr(id, 'employee', 'role', pick(POSITIONS, rnd));
     w.attr(id, 'employee', 'department', departmentNames.get(departmentId) ?? '');
@@ -595,13 +617,16 @@ export function seedDemoData(db: DatabaseSync, options: SeedOptions = {}): SeedS
 
   // ── Детали и привязки к маркам ────────────────────────────────────────────
   const partIds: string[] = [];
+  const partArticles = new Map<string, string>();
   const partsTotal = count(150);
   for (let i = 1; i <= partsTotal; i += 1) {
     const id = `part-${pad(i, 3)}`;
     partIds.push(id);
     w.entity(id, 'part', now - 600 * DAY_MS);
     w.attr(id, 'part', 'name', `${pick(PRODUCT_NOUNS, rnd)} ${pick(PRODUCT_MODIFIERS, rnd)}`);
-    w.attr(id, 'part', 'article', `ДТ-${pad(i, 4)}`);
+    const article = `ДТ-${pad(i, 4)}`;
+    partArticles.set(id, article);
+    w.attr(id, 'part', 'article', article);
     w.attr(id, 'part', 'supplier_id', pick(counterpartyIds, rnd));
     w.attr(id, 'part', 'assembly_unit_number', `СБ-${pad(int(rnd, 1, 40), 2)}`);
     // Вторая ветка отчёта: марки и количества прямо в карточке детали.
@@ -883,13 +908,29 @@ export function seedDemoData(db: DatabaseSync, options: SeedOptions = {}): SeedS
 
   const nomenclatureIds: string[] = [];
   const nomenclatureTotal = count(40);
+  // Часть номенклатуры — зеркала карточек деталей: без них аудиту двойного
+  // учёта нечего сравнивать. Зеркала записаны в обеих формах спеки (плоской и
+  // исторической вложенной под `raw`) — читатель обязан понимать обе.
+  const mirrorTotal = Math.max(3, Math.min(partIds.length, Math.round(nomenclatureTotal * 0.3)));
+  const mirrorNomenclature: Array<{ nomenclatureId: string; partId: string }> = [];
   for (let i = 1; i <= nomenclatureTotal; i += 1) {
     const id = `nom-${pad(i, 3)}`;
     nomenclatureIds.push(id);
+    let specJson: string | null = null;
+    if (i <= mirrorTotal) {
+      const partId = partIds[(i - 1) % partIds.length] ?? '';
+      const flat = { source: 'part', partId, article: partArticles.get(partId) ?? '' };
+      specJson =
+        i % 2 === 0
+          ? JSON.stringify({ raw: JSON.stringify(flat), propertyValues: {} })
+          : JSON.stringify(flat);
+      mirrorNomenclature.push({ nomenclatureId: id, partId });
+    }
     insertNomenclature.run(
       id,
       `НМ-${pad(i, 4)}`,
       `${pick(PRODUCT_NOUNS, rnd)} ${pick(PRODUCT_MODIFIERS, rnd)}`,
+      specJson,
       now - 600 * DAY_MS,
       now - 600 * DAY_MS,
     );
@@ -900,6 +941,15 @@ export function seedDemoData(db: DatabaseSync, options: SeedOptions = {}): SeedS
     (_, index) => `engine-${pad(index + 1, 3)}`,
   );
   const movementsTotal = count(140);
+  // Исполнители: служебные клиенты, логины сотрудников и один логин, которого в
+  // справочнике нет — журнал обязан показать его как есть, а не прочерком.
+  const performerPool = [
+    'local',
+    'local',
+    'web-admin',
+    'kranovshik',
+    ...employeeLogins.slice(0, 12),
+  ];
   // Порядок цепочки обязан совпадать с порядком сортировки отчёта
   // (время движения → время создания → id), поэтому время строго растёт.
   const journalWindowMs = 600 * DAY_MS;
@@ -944,11 +994,74 @@ export function seedDemoData(db: DatabaseSync, options: SeedOptions = {}): SeedS
       engineId,
       reason,
       performedAt,
-      'local',
+      pick(performerPool, rnd),
       prevHash,
       selfHash,
       createdAt,
     );
+  }
+
+  // ── Остатки по складам: зеркала карточек деталей и двойной учёт ───────────
+  // Аудит должен видеть на стенде все три случая: раздвоенный остаток, остаток
+  // только по номенклатуре-зеркалу и остаток только по карточке детали
+  // (legacy-контур). Отдельная строка с резервом больше остатка показывает, как
+  // доступный остаток гасится в ноль.
+  const balanceLocationIds = [
+    'loc-default',
+    'loc-repair-fund',
+    'loc-assembly',
+    'loc-scrap',
+    ...workshopLocationIds,
+  ];
+  let stockBalances = 0;
+  const insertBalanceRow = (
+    nomenclatureId: string | null,
+    partCardId: string | null,
+    locationId: string | null,
+    qty: number,
+    reservedQty: number,
+  ): void => {
+    stockBalances += 1;
+    insertBalance.run(
+      `bal-${pad(stockBalances, 4)}`,
+      nomenclatureId,
+      partCardId,
+      locationId,
+      qty,
+      reservedQty,
+      now - int(rnd, 1, 90) * DAY_MS,
+    );
+  };
+  mirrorNomenclature.forEach((mirror, index) => {
+    const locationId = pick(balanceLocationIds, rnd);
+    const qty = int(rnd, 2, 40);
+    const reservedQty = int(rnd, 0, Math.min(4, qty - 1));
+    const mode = index % 3;
+    // 0 — двойной учёт (обе стороны на одном складе), 1 — только номенклатура,
+    // 2 — только карточка детали.
+    if (mode !== 2) {
+      insertBalanceRow(mirror.nomenclatureId, null, locationId, qty, reservedQty);
+    }
+    if (mode !== 1) {
+      // Остаток по карточке намеренно отличается от номенклатурного — расхождение
+      // видно в колонках, а не только по факту двух строк.
+      const cardQty = Math.max(1, qty + int(rnd, -3, 6));
+      const cardReserved = int(rnd, 0, Math.min(3, cardQty - 1));
+      insertBalanceRow(null, mirror.partId, locationId, cardQty, cardReserved);
+    }
+  });
+  const mirrorPartIds = new Set(mirrorNomenclature.map((mirror) => mirror.partId));
+  const legacyPartIds = partIds.filter((partId) => !mirrorPartIds.has(partId));
+  const legacyBalancesTotal = Math.max(2, Math.min(legacyPartIds.length, count(6)));
+  for (let i = 0; i < legacyBalancesTotal; i += 1) {
+    const partId = legacyPartIds[i] ?? '';
+    const qty = int(rnd, 1, 25);
+    // Первая строка — без склада: v3 относит такие строки к основному складу.
+    const locationId = i === 0 ? null : pick(balanceLocationIds, rnd);
+    // Вторая — с резервом больше остатка: доступный остаток нулевой, и строка в
+    // аудит не попадает. Остальные — с резервом в пределах остатка.
+    const reservedQty = i === 1 ? qty + int(rnd, 1, 5) : int(rnd, 0, Math.max(0, qty - 1));
+    insertBalanceRow(null, partId, locationId, qty, reservedQty);
   }
 
   // ── Дети сотрудников и подарки (строгие таблицы) ──────────────────────────
@@ -990,6 +1103,7 @@ export function seedDemoData(db: DatabaseSync, options: SeedOptions = {}): SeedS
     nomenclature: nomenclatureTotal,
     warehouseLocations: warehouseLocationsTotal,
     stockMovements: movementsTotal,
+    stockBalances,
   };
 }
 

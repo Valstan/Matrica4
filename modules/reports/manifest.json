@@ -112,6 +112,16 @@
         "id": "movement_integrity_audit",
         "title": "Проверка целостности журнала движений",
         "entry": "dist/reports/movementIntegrityAudit.js"
+      },
+      {
+        "id": "part_movement_journal",
+        "title": "Журнал движений деталей",
+        "entry": "dist/reports/partMovementJournal.js"
+      },
+      {
+        "id": "warehouse_stock_path_audit",
+        "title": "Склад: проверка двойного учёта (номенклатура и карточка детали)",
+        "entry": "dist/reports/warehouseStockPathAudit.js"
       }
     ]
   }
