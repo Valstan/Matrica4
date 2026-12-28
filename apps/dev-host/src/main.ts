@@ -42,7 +42,7 @@ function seed(): void {
         `цехов: ${stats.workshops}, детей: ${stats.children}, подарков: ${stats.gifts}, ` +
         `слотов платежей: ${stats.paymentSlots}, платежей: ${stats.payments}, ` +
         `номенклатуры: ${stats.nomenclature}, локаций: ${stats.warehouseLocations}, ` +
-        `движений: ${stats.stockMovements}`,
+        `движений: ${stats.stockMovements}, остатков: ${stats.stockBalances}`,
     );
   } finally {
     database.close();

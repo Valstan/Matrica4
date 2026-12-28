@@ -102,3 +102,109 @@ export function rowLimitNote(rowCount: number, subject: string): string | null {
     'могли прийти не полностью. Счётчики и выводы верны только для полученного фрагмента.'
   );
 }
+
+// ── Зеркало карточки детали в номенклатуре (`spec_json` v3) ────────────────
+
+/** Признак зеркала карточки детали в `spec_json` (`WAREHOUSE_NOMENCLATURE_SPEC_SOURCE_PART`). */
+export const NOMENCLATURE_SPEC_SOURCE_PART = 'part';
+
+/**
+ * Спека позиции в плоскую форму. Исторически карточка сохраняла прежнюю спеку
+ * под ключом `raw` (строкой) рядом с governance-полями, и признаки зеркала
+ * (`source`, `partId`) оказывались вложенными. Поэтому читаем обе формы;
+ * внешние поля важнее внутренних — они свежее.
+ */
+export function readNomenclatureSpec(
+  specJson: string | null | undefined,
+): Record<string, unknown> | null {
+  const raw = String(specJson ?? '').trim();
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const outer = parsed as Record<string, unknown>;
+  const nested = outer.raw;
+  if (typeof nested === 'string' && nested.trim()) {
+    try {
+      const inner = JSON.parse(nested) as unknown;
+      if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+        // Внешние поля важнее внутренних: обёртка `raw` — это снимок прежней
+        // спеки, а рядом лежат уже обновлённые governance-поля.
+        const outerRest: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(outer)) {
+          if (key !== 'raw') outerRest[key] = value;
+        }
+        return { ...(inner as Record<string, unknown>), ...outerRest };
+      }
+    } catch {
+      // Вложенная спека — не JSON: читаем внешнюю как есть.
+    }
+  }
+  return outer;
+}
+
+/**
+ * id карточки детали, зеркалом которой является позиция; `null` — позиция не
+ * зеркало детали или ссылка потеряна.
+ */
+export function partMirrorId(specJson: string | null | undefined): string | null {
+  const spec = readNomenclatureSpec(specJson);
+  if (!spec) return null;
+  if (spec.source !== NOMENCLATURE_SPEC_SOURCE_PART) return null;
+  const partId = typeof spec.partId === 'string' ? spec.partId.trim() : '';
+  return partId || null;
+}
+
+// ── Подписи журнала движений ───────────────────────────────────────────────
+
+/** Служебные «исполнители»: их пишет не человек, а сам клиент или веб-админка. */
+export const SERVICE_PERFORMERS: Readonly<Record<string, string>> = {
+  local: 'Локальный клиент',
+  'web-admin': 'Веб-администратор',
+};
+
+/**
+ * Логин → ФИО по карточкам сотрудников: в журнале оператору нужен человек, а не
+ * учётка. Логин приводится к нижнему регистру — регистр в `performed_by` не
+ * гарантирован.
+ */
+export function buildFullNameByLogin(
+  employees: readonly { id: string; attrs?: Readonly<Record<string, unknown>> }[],
+): ReadonlyMap<string, string> {
+  const byLogin = new Map<string, string>();
+  for (const employee of employees) {
+    const attrs = employee.attrs ?? {};
+    const login = String(attrs.login ?? '').trim().toLowerCase();
+    if (!login) continue;
+    const fullName = String(attrs.full_name ?? '').trim();
+    byLogin.set(login, fullName || login);
+  }
+  return byLogin;
+}
+
+/**
+ * Подпись исполнителя. Неизвестный логин остаётся видимым: прочерк в журнале
+ * действий прячет след, а это хуже неудобной подписи.
+ */
+export function performerLabel(
+  fullNameByLogin: ReadonlyMap<string, string>,
+  performedBy: string | null | undefined,
+): string {
+  const login = String(performedBy ?? '').trim();
+  if (!login) return HUMAN_LABEL_DASH;
+  const known = fullNameByLogin.get(login.toLowerCase());
+  if (known) return known;
+  return SERVICE_PERFORMERS[login.toLowerCase()] ?? login;
+}
+
+/** Направление движения оператору; неизвестное значение — как есть. */
+export function directionLabel(direction: string | null | undefined): string {
+  const value = String(direction ?? '').trim();
+  if (value === 'in') return 'Приход';
+  if (value === 'out') return 'Расход';
+  return value || HUMAN_LABEL_DASH;
+}

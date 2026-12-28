@@ -133,4 +133,21 @@ export const FILTER_HINTS: Readonly<Record<string, FilterHint>> = {
       { key: 'includePreChain', values: 'true | false' },
     ],
   },
+  'reports.part_movement_journal': {
+    keys: [
+      { key: 'startMs', values: 'начало периода, мс (необязательно)' },
+      { key: 'endMs', values: 'конец периода, мс' },
+      { key: 'warehouseIds', values: 'массив id складских локаций (пусто — все)' },
+      {
+        key: 'movementTypes',
+        values:
+          'dismantle_in | dismantle_scrap_in | repair_out | repair_in | assembly_consumption_out | assembly_consumption_in | assembly_return_out | assembly_return_in_rework | assembly_return_in_scrap | receipt | issue | writeoff | transfer_in | transfer_out',
+      },
+      { key: 'engineId', values: 'номер двигателя из карточки или его id' },
+      { key: 'nomenclatureSearch', values: 'часть названия или кода детали' },
+    ],
+  },
+  'reports.warehouse_stock_path_audit': {
+    keys: [{ key: 'warehouseIds', values: 'массив id складских локаций (пусто — все)' }],
+  },
 };

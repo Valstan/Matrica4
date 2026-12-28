@@ -15,6 +15,11 @@ import buildContractsDeadlines from '../../../modules/reports/dist/reports/contr
 import buildContractsRequisites from '../../../modules/reports/dist/reports/contractsRequisites.js';
 import buildContractsPayments from '../../../modules/reports/dist/reports/contractsPayments.js';
 import buildEngineFlowByCounterparty from '../../../modules/reports/dist/reports/engineFlowByCounterparty.js';
+import buildWorkshopThroughput from '../../../modules/reports/dist/reports/workshopThroughput.js';
+import buildDefectReturnsSummary from '../../../modules/reports/dist/reports/defectReturnsSummary.js';
+import buildMovementIntegrityAudit from '../../../modules/reports/dist/reports/movementIntegrityAudit.js';
+import buildPartMovementJournal from '../../../modules/reports/dist/reports/partMovementJournal.js';
+import buildStockPathAudit from '../../../modules/reports/dist/reports/warehouseStockPathAudit.js';
 
 /**
  * Интеграция варианта A: один и тот же билдер модуля отчётов исполняется над
@@ -169,6 +174,107 @@ const STRICT_TABLES = [
   'erp_contract_payments',
 ];
 
+// Склад (форма v3): справочник локаций, номенклатура со спекой, журнал движений
+// и остатки. `nom-1` — зеркало карточки детали `part-1`, поэтому остаток по
+// номенклатуре и остаток по карточке на одном складе дают двойной учёт.
+const WAREHOUSE_LOCATIONS = [
+  { id: 'loc-1', type: 'workshop', code: 'workshop_1', name: 'Цех 1', deleted_at: null },
+  { id: 'loc-2', type: 'system', code: 'default', name: 'Основной склад', deleted_at: null },
+];
+
+const NOMENCLATURE = [
+  {
+    id: 'nom-1',
+    code: 'НМ-1',
+    name: 'Гильза',
+    spec_json: JSON.stringify({ source: 'part', partId: 'part-1' }),
+    deleted_at: null,
+  },
+  { id: 'nom-2', code: 'НМ-2', name: 'Поршень', spec_json: null, deleted_at: null },
+];
+
+const STOCK_MOVEMENTS = [
+  {
+    id: 'm-1',
+    nomenclature_id: 'nom-1',
+    warehouse_location_id: 'loc-2',
+    document_header_id: null,
+    movement_type: 'receipt',
+    qty: 5,
+    direction: 'in',
+    engine_id: null,
+    counterparty_id: null,
+    reason: null,
+    performed_at: 1000,
+    performed_by: 'local',
+    prev_hash: null,
+    self_hash: null,
+    created_at: 1000,
+  },
+  {
+    id: 'm-2',
+    nomenclature_id: 'nom-1',
+    warehouse_location_id: 'loc-1',
+    document_header_id: null,
+    movement_type: 'repair_in',
+    qty: 3,
+    direction: 'in',
+    engine_id: 'eng-1',
+    counterparty_id: null,
+    reason: null,
+    performed_at: 2000,
+    performed_by: 'local',
+    prev_hash: null,
+    self_hash: 'h-2',
+    created_at: 2000,
+  },
+  {
+    id: 'm-3',
+    nomenclature_id: 'nom-2',
+    warehouse_location_id: 'loc-1',
+    document_header_id: null,
+    movement_type: 'assembly_return_in_scrap',
+    qty: 1,
+    direction: 'in',
+    engine_id: 'eng-1',
+    counterparty_id: null,
+    reason: 'Брак',
+    performed_at: 3000,
+    performed_by: 'local',
+    prev_hash: 'h-2',
+    self_hash: 'h-3',
+    created_at: 3000,
+  },
+];
+
+const STOCK_BALANCES = [
+  {
+    id: 'b-1',
+    nomenclature_id: 'nom-1',
+    part_card_id: null,
+    warehouse_location_id: 'loc-2',
+    qty: 10,
+    reserved_qty: 2,
+    updated_at: 1,
+  },
+  {
+    id: 'b-2',
+    nomenclature_id: null,
+    part_card_id: 'part-1',
+    warehouse_location_id: 'loc-2',
+    qty: 7,
+    reserved_qty: 0,
+    updated_at: 1,
+  },
+];
+
+const WAREHOUSE_TABLES = [
+  'warehouse_locations',
+  'erp_nomenclature',
+  'erp_reg_stock_movements',
+  'erp_reg_stock_balance',
+];
+
 function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } {
   const db = new DatabaseSync(':memory:');
   db.exec(`
@@ -196,6 +302,22 @@ function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } 
     CREATE TABLE erp_contract_payments (
       id TEXT PRIMARY KEY, slot_id TEXT, date TEXT, amount_kop INTEGER,
       kind TEXT, note TEXT, countdown_start INTEGER, deleted_at INTEGER
+    );
+    CREATE TABLE warehouse_locations (
+      id TEXT PRIMARY KEY, type TEXT, code TEXT, name TEXT, deleted_at INTEGER
+    );
+    CREATE TABLE erp_nomenclature (
+      id TEXT PRIMARY KEY, code TEXT, name TEXT, spec_json TEXT, deleted_at INTEGER
+    );
+    CREATE TABLE erp_reg_stock_movements (
+      id TEXT PRIMARY KEY, nomenclature_id TEXT, warehouse_location_id TEXT,
+      document_header_id TEXT, movement_type TEXT, qty INTEGER, direction TEXT,
+      engine_id TEXT, counterparty_id TEXT, reason TEXT, performed_at INTEGER,
+      performed_by TEXT, prev_hash TEXT, self_hash TEXT, created_at INTEGER
+    );
+    CREATE TABLE erp_reg_stock_balance (
+      id TEXT PRIMARY KEY, nomenclature_id TEXT, part_card_id TEXT,
+      warehouse_location_id TEXT, qty INTEGER, reserved_qty INTEGER, updated_at INTEGER
     );
   `);
   const entitiesByType: Record<string, string[]> = {
@@ -244,7 +366,34 @@ function makeSqlitePort(): { port: proposed_ReportDataPort; close: () => void } 
     'erp_employee_children',
     'erp_gift_records',
     ...STRICT_TABLES,
+    ...WAREHOUSE_TABLES,
   ];
+  for (const location of WAREHOUSE_LOCATIONS) {
+    db.prepare('INSERT INTO warehouse_locations VALUES (?, ?, ?, ?, ?)').run(
+      location.id, location.type, location.code, location.name, location.deleted_at,
+    );
+  }
+  for (const item of NOMENCLATURE) {
+    db.prepare('INSERT INTO erp_nomenclature VALUES (?, ?, ?, ?, ?)').run(
+      item.id, item.code, item.name, item.spec_json, item.deleted_at,
+    );
+  }
+  for (const movement of STOCK_MOVEMENTS) {
+    db.prepare(
+      `INSERT INTO erp_reg_stock_movements VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      movement.id, movement.nomenclature_id, movement.warehouse_location_id,
+      movement.document_header_id, movement.movement_type, movement.qty, movement.direction,
+      movement.engine_id, movement.counterparty_id, movement.reason, movement.performed_at,
+      movement.performed_by, movement.prev_hash, movement.self_hash, movement.created_at,
+    );
+  }
+  for (const balance of STOCK_BALANCES) {
+    db.prepare('INSERT INTO erp_reg_stock_balance VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      balance.id, balance.nomenclature_id, balance.part_card_id, balance.warehouse_location_id,
+      balance.qty, balance.reserved_qty, balance.updated_at,
+    );
+  }
   for (const counterparty of COUNTERPARTIES) {
     db.prepare(
       'INSERT INTO erp_counterparties (id, name, short_name, inn, kpp, address, email, phone, engine_kind, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -366,6 +515,18 @@ function makePgPort(): proposed_ReportDataPort {
     if (sql.includes('FROM "erp_contract_payments"')) {
       return { rows: PAYMENTS };
     }
+    if (sql.includes('FROM "warehouse_locations"')) {
+      return { rows: WAREHOUSE_LOCATIONS };
+    }
+    if (sql.includes('FROM "erp_nomenclature"')) {
+      return { rows: NOMENCLATURE };
+    }
+    if (sql.includes('FROM "erp_reg_stock_movements"')) {
+      return { rows: STOCK_MOVEMENTS };
+    }
+    if (sql.includes('FROM "erp_reg_stock_balance"')) {
+      return { rows: STOCK_BALANCES };
+    }
     throw new Error(`неожиданный SQL: ${sql}`);
   };
   return createPostgresReportDataPort({
@@ -376,6 +537,7 @@ function makePgPort(): proposed_ReportDataPort {
       'erp_employee_children',
       'erp_gift_records',
       ...STRICT_TABLES,
+      ...WAREHOUSE_TABLES,
     ],
   });
 }
@@ -406,12 +568,27 @@ describe('вариант A: один билдер поверх SQLite и Postgre
         [buildContractsRequisites, { startMs: 500, endMs: 5000 }],
         [buildContractsPayments, undefined],
         [buildEngineFlowByCounterparty, undefined],
+        [buildWorkshopThroughput, undefined],
+        [buildDefectReturnsSummary, undefined],
+        [buildMovementIntegrityAudit, { includePreChain: true }],
+        [buildPartMovementJournal, undefined],
+        [buildStockPathAudit, undefined],
       ] as const;
       for (const [build, filters] of cases) {
         const fromSqlite = await build(sqlite.port, filters);
         const fromPg = await build(pg, filters);
         expect(fromSqlite.ok).toBe(true);
         expect(withoutTimestamp(fromPg)).toEqual(withoutTimestamp(fromSqlite));
+      }
+
+      // Паритет не должен быть пустым: на этих данных аудит обязан увидеть
+      // двойной учёт `part-1` на основном складе (8 по номенклатуре, 7 по карточке).
+      const audit = await buildStockPathAudit(sqlite.port, undefined);
+      expect(audit.ok).toBe(true);
+      if (audit.ok) {
+        expect(audit.totals).toEqual({ dualPathRows: 1, nomOnlyRows: 0, partOnlyRows: 0 });
+        expect(audit.rows[0]?.nomenclatureQty).toBe(8);
+        expect(audit.rows[0]?.partCardQty).toBe(7);
       }
     } finally {
       sqlite.close();
