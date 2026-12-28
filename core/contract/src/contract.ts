@@ -18,7 +18,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Текущая версия API ядра (semver `major.minor.patch`). Только растёт. */
-export const CORE_API_VERSION = '0.4.0';
+export const CORE_API_VERSION = '0.5.0';
 
 /**
  * Сравнение semver-версий контракта: -1 | 0 | 1.
@@ -550,9 +550,9 @@ export interface proposed_PageLinksBlock {
 }
 
 /** Вид поля формы страницы. */
-export type proposed_PageFieldKind = 'text' | 'number' | 'date' | 'select' | 'checkbox';
+export type proposed_PageFieldKind = 'text' | 'number' | 'date' | 'select' | 'checkbox' | 'multiselect';
 
-/** Допустимое значение поля `select`. */
+/** Допустимое значение поля `select` / `multiselect`. */
 export interface proposed_PageFieldOption {
   value: string;
   label: string;
@@ -573,10 +573,17 @@ export interface proposed_PageField {
   kind: proposed_PageFieldKind;
   /** Подсказка под подписью поля. */
   hint?: string;
-  /** Допустимые значения `select`; значение вне списка игнорируется. */
+  /**
+   * Допустимые значения `select` / `multiselect`; значение вне списка
+   * игнорируется. У `multiselect` список обязателен (может быть пустым —
+   * тогда поле рисуется без вариантов).
+   */
   options?: readonly proposed_PageFieldOption[];
-  /** Значение по умолчанию, если параметра в адресе нет. */
-  initial?: string;
+  /**
+   * Значение по умолчанию, если параметра в адресе нет. У `multiselect` —
+   * строка или массив строк (несколько отметок по умолчанию).
+   */
+  initial?: string | readonly string[];
 }
 
 /**
@@ -614,14 +621,23 @@ export interface proposed_PageDescriptor {
   title: string;
 }
 
+/**
+ * Параметры адреса страницы: имя параметра → значение.
+ *
+ * Параметр, пришедший один раз, — строка; пришедший несколько раз (форма с
+ * одинаковыми именами полей) — массив значений **в порядке появления**.
+ */
+export type proposed_PageParams = Readonly<Record<string, string | readonly string[]>>;
+
 /** Что получает провайдер страницы: read-only порт данных и параметры запроса. */
 export interface proposed_PageContext {
   data: proposed_ReportDataPort;
   /**
-   * Параметры адреса страницы. Если параметр пришёл несколько раз (форма с
-   * одинаковыми именами полей), оболочка берёт **последнее** значение.
+   * Параметры адреса страницы. Поле, объявленное не как `multiselect`, берёт
+   * **последнее** значение повторяющегося параметра (на этом держится
+   * `checkbox`: скрытое поле `false` + флажок `true`); `multiselect` берёт все.
    */
-  params: Readonly<Record<string, string>>;
+  params: proposed_PageParams;
 }
 
 /** Сигнатура entry страницы (default-экспорт из `PageContribution.entry`). */
@@ -648,26 +664,55 @@ const PAGE_FIELD_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const PAGE_FIELD_TRUE = ['1', 'true', 'on', 'yes'];
 const PAGE_FIELD_FALSE = ['0', 'false', 'off', 'no'];
 
+/** Значения параметра списком: строка — один элемент, массив — как есть. */
+function paramList(raw: string | readonly string[]): readonly string[] {
+  return typeof raw === 'string' ? [raw] : raw;
+}
+
+/** Последнее значение повторяющегося параметра (`checkbox`: `false` + `true`). */
+function lastParamValue(raw: string | readonly string[]): string | undefined {
+  if (typeof raw === 'string') return raw;
+  return raw.length > 0 ? raw[raw.length - 1] : undefined;
+}
+
 /**
  * Значение поля формы в виде значения фильтра отчёта.
  *
  * `undefined` — поле не задано, в фильтры не попадает: пустая строка, мусор в
  * адресе и значение `select` вне `options` одинаково означают «не задано».
  *
- * - `text` / `select` — строка без пробелов по краям;
+ * - `text` / `select` — строка без пробелов по краям; из повторяющегося
+ *   параметра берётся **последнее** значение;
  * - `number` — конечное число;
  * - `date` — миллисекунды начала суток **UTC** (`2026-12-28` → `Date.UTC(2026, 11, 28)`);
  *   границы периода в своей таймзоне модуль достраивает сам;
  * - `checkbox` — `true` / `false` по известным токенам; параметра нет, нет
- *   `initial` или мусор — не задано.
+ *   `initial` или мусор — не задано;
+ * - `multiselect` — **все** значения параметра: обрезанные, без пустых, без
+ *   дублей и только из `options`; ни одного значения — «не задано».
  */
 export function proposed_pageFieldValue(
   field: proposed_PageField,
-  params: Readonly<Record<string, string>>,
+  params: proposed_PageParams,
 ): unknown {
   const raw = params[field.name] ?? field.initial;
   if (raw === undefined) return undefined;
-  const trimmed = raw.trim();
+
+  if (field.kind === 'multiselect') {
+    const allowed = field.options ? new Set(field.options.map((option) => option.value)) : null;
+    const selected: string[] = [];
+    for (const item of paramList(raw)) {
+      const trimmed = String(item).trim();
+      if (trimmed === '') continue;
+      if (allowed && !allowed.has(trimmed)) continue;
+      if (!selected.includes(trimmed)) selected.push(trimmed);
+    }
+    return selected.length > 0 ? Object.freeze(selected) : undefined;
+  }
+
+  const single = lastParamValue(raw);
+  if (single === undefined) return undefined;
+  const trimmed = single.trim();
   if (trimmed === '') return undefined;
 
   switch (field.kind) {
@@ -712,7 +757,7 @@ export function proposed_pageFieldValue(
  */
 export function proposed_pageFormFilters(
   fields: readonly proposed_PageField[],
-  params: Readonly<Record<string, string>>,
+  params: proposed_PageParams,
 ): proposed_ReportFilters {
   const filters: Record<string, unknown> = {};
   for (const field of fields) {

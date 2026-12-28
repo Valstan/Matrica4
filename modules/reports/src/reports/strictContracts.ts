@@ -1,4 +1,5 @@
 import type {
+  proposed_PageFieldOption,
   proposed_ReportCellValue,
   proposed_ReportDataPort,
   proposed_ReportEntity,
@@ -134,6 +135,41 @@ export async function loadStrictCounterparties(
       return normalizeText(inns.get(id), '');
     },
   };
+}
+
+/**
+ * Варианты для поля `multiselect` страницы: id контрагента → подпись.
+ *
+ * Тот же источник и те же правила, что у `loadStrictCounterparties`, — форма и
+ * отчёт не расходятся. Значения уникальны (дубликат id берётся один раз),
+ * порядок — по подписи.
+ */
+export async function loadStrictCounterpartyOptions(
+  data: proposed_ReportDataPort,
+): Promise<readonly proposed_PageFieldOption[]> {
+  const rows = await data.listRows(STRICT_COUNTERPARTIES_TABLE);
+  const byId = new Map<string, string>();
+  for (const row of rows) {
+    if (!isLiveRow(row)) continue;
+    const id = rowText(row, 'id');
+    if (!id || byId.has(id)) continue;
+    byId.set(id, normalizeText(rowText(row, 'name'), '') || UNKNOWN_COUNTERPARTY_LABEL);
+  }
+  return Object.freeze(
+    [...byId.entries()]
+      .map(([value, label]) => Object.freeze({ value, label }))
+      .sort((a, b) => {
+        // Контрагенты без названия — в конец списка: подпись «(не указан)»
+        // начинается со скобки и иначе встаёт первой.
+        const unknownA = a.label === UNKNOWN_COUNTERPARTY_LABEL ? 1 : 0;
+        const unknownB = b.label === UNKNOWN_COUNTERPARTY_LABEL ? 1 : 0;
+        return (
+          unknownA - unknownB ||
+          a.label.localeCompare(b.label, 'ru') ||
+          a.value.localeCompare(b.value)
+        );
+      }),
+  );
 }
 
 export interface StrictPaymentSlot {

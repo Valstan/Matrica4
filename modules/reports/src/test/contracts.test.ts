@@ -293,6 +293,36 @@ test('contracts_deadlines: сортировка по сроку, риски и �
     period.rows.map((row) => row.contractLabel),
     ['Д-2', 'Д-4'],
   );
+
+  // Фильтр контрагентов страницы `deadlines` (поле `multiselect`): массив id.
+  const byCounterparty = await buildContractsDeadlines(port, { counterpartyIds: ['cp1'] });
+  assert.equal(byCounterparty.ok, true);
+  if (!byCounterparty.ok) return;
+  assert.deepEqual(
+    byCounterparty.rows.map((row) => [row.contractLabel, row.counterpartyLabel]),
+    [
+      ['Д-3', 'ООО Ромашка'],
+      ['Д-1', 'ООО Ромашка'],
+    ],
+  );
+
+  const twoCounterparties = await buildContractsDeadlines(port, {
+    counterpartyIds: ['cp1', 'cust1'],
+  });
+  assert.equal(twoCounterparties.ok, true);
+  if (!twoCounterparties.ok) return;
+  assert.deepEqual(
+    twoCounterparties.rows.map((row) => row.contractLabel),
+    ['Д-2', 'Д-3', 'Д-1'],
+  );
+
+  // Неизвестный id и договор без контрагента в выборку не попадают.
+  const unknownCounterparty = await buildContractsDeadlines(port, {
+    counterpartyIds: ['нет-такого'],
+  });
+  assert.equal(unknownCounterparty.ok, true);
+  if (!unknownCounterparty.ok) return;
+  assert.deepEqual(unknownCounterparty.rows, []);
 });
 
 test('contracts_requisites: полнота реквизитов, фильтры и суммы', async () => {

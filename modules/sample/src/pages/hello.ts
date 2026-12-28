@@ -15,7 +15,12 @@ export function renderHello(name = DEFAULT_NAME): string {
 }
 
 const buildHello: proposed_PageProvider = (ctx) => {
-  const name = (ctx.params.name ?? '').trim() || DEFAULT_NAME;
+  // Параметр может прийти несколько раз (форма с одинаковыми именами полей):
+  // поле, объявленное не как `multiselect`, берёт последнее значение.
+  const raw = ctx.params.name;
+  const list = typeof raw === 'string' ? [raw] : raw;
+  const last = list && list.length > 0 ? list[list.length - 1] : undefined;
+  const name = (last ?? '').trim() || DEFAULT_NAME;
   const view: proposed_PageView = {
     title: 'Страница-образец',
     subtitle: 'Минимальный вклад модуля в оболочку',

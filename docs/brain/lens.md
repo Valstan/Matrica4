@@ -14,7 +14,7 @@ Matrica4 — модульное переосмысление MatricaRMZ («яд�
 
 | Слой | Пакет | Что делает | Ключевое внутри |
 |---|---|---|---|
-| Контракт | `core/contract` | Единственный файл-API ядра для модулей + типы манифеста; ничего не импортирует | `contract.ts`: `CORE_API_VERSION` (`0.4.0`), `validateManifest`, вклады (`MenuContribution`, `PageContribution`, `ReportContribution`, `TableContribution`, `JobContribution`), runtime-контракт (`ModuleContext`, `EventBus`, `ModuleLogger`, `ModuleHealth`), `proposed_Report*`, `proposed_Page*` (блоки страницы: `text`, `stats`, `table`, `links`, `report`, `form`) и чистые функции формы (`proposed_pageFieldValue`, `proposed_pageFormFilters`) |
+| Контракт | `core/contract` | Единственный файл-API ядра для модулей + типы манифеста; ничего не импортирует | `contract.ts`: `CORE_API_VERSION` (`0.5.0`), `validateManifest`, вклады (`MenuContribution`, `PageContribution`, `ReportContribution`, `TableContribution`, `JobContribution`), runtime-контракт (`ModuleContext`, `EventBus`, `ModuleLogger`, `ModuleHealth`), `proposed_Report*`, `proposed_Page*` (блоки страницы: `text`, `stats`, `table`, `links`, `report`, `form`; поля формы: `text`, `number`, `date`, `select`, `checkbox`, `multiselect`), `proposed_PageParams` (повторяющийся параметр — массив) и чистые функции формы (`proposed_pageFieldValue`, `proposed_pageFormFilters`) |
 | Ядро | `core/kernel` | Загрузчик модулей, safe mode (карантин после падения), шина событий, health, реестры вкладов | `Kernel`, `ReportHub`, `PageHub`, `createEventBus`; атомарная загрузка вкладов и изоляция падений провайдеров |
 | Данные | `core/data` | Read-only адаптеры порта отчётов: SQLite и PostgreSQL | `sqlitePort.ts`, `postgresPort.ts`, общий SQL-контур и белые списки таблиц |
 | Интерфейс | `core/ui-shell` | Рендер декларативных страниц и результатов отчётов; пакет без Node-зависимостей | `renderDocument`, `renderPageBody`, `renderReportResult`, `collectPageReports`, `buildPageMenuGroups` |
@@ -33,7 +33,7 @@ Matrica4 — модульное переосмысление MatricaRMZ («яд�
 - **Модуль → ядро:** только через `ModuleContext` (`manifest`, `coreApiVersion`, `events`, `log`, `proposed_reports`, `proposed_pages`) и только импорт `@matrica4/contract`. Модуль не видит `kernel`, соседей и `ui-shell`.
 - **Ядро → модуль:** читает `manifest.json`, валидирует его, активирует `entry` и атомарно грузит вклады (`contributes.reports`, `contributes.pages`).
 - **Модуль → данные:** отчёты и страницы читают через `proposed_ReportDataPort`; реализацию порта даёт адаптер (`core/data`), модуль о конкретной СУБД не знает.
-- **Оболочка → всё:** `ui-shell` рендерит `proposed_PageView` (включая формы ввода параметров — `GET` на ту же страницу, без записи) и результаты отчётов, меню собирает из манифестов активных модулей; блок `report` исполняет оболочка через реестр ядра.
+- **Оболочка → всё:** `ui-shell` рендерит `proposed_PageView` (включая формы ввода параметров — `GET` на ту же страницу, без записи; поле `multiselect` — группа флажков, отметки приходят повторяющимися параметрами) и результаты отчётов, меню собирает из манифестов активных модулей; блок `report` исполняет оболочка через реестр ядра.
 - **Шина:** топик публикуется только в своём неймспейсе (`<module>.<event>`), подписка свободная, ошибки обработчиков изолируются.
 - **Границы держит CI:** eslint (`no-restricted-imports`) и `scripts/verify-modules.mjs` (`pnpm verify`), ослаблять нельзя.
 

@@ -70,12 +70,70 @@ function normalizeView(key: string, raw: unknown): proposed_PageResult {
             fieldKind !== 'number' &&
             fieldKind !== 'date' &&
             fieldKind !== 'select' &&
-            fieldKind !== 'checkbox')
+            fieldKind !== 'checkbox' &&
+            fieldKind !== 'multiselect')
         ) {
           return {
             ok: false,
             error: `страница ${key}: blocks[${index}].fields[${fieldIndex}] — некорректное поле формы`,
           };
+        }
+        // `initial` проверяется у любого поля: оболочка и контракт читают его как
+        // строку или массив строк, и число/объект здесь уронили бы рендер
+        // вместо `{ ok: false }`.
+        const initial = raw.initial;
+        if (
+          initial !== undefined &&
+          typeof initial !== 'string' &&
+          !(Array.isArray(initial) && initial.every((item) => typeof item === 'string'))
+        ) {
+          return {
+            ok: false,
+            error: `страница ${key}: blocks[${index}].fields[${fieldIndex}].initial — строка или массив строк`,
+          };
+        }
+        // `multiselect` рисуется группой флажков по списку вариантов: оболочка
+        // о модуле ничего не знает, поэтому список проверяет ядро. Пустой
+        // список допустим (справочник может быть пуст), дубликаты значений —
+        // нет: одна отметка не должна означать два варианта. Значение обязано
+        // быть непустым и без пробелов по краям — контракт и оболочка обрезают
+        // значения, и вариант с `value: ' a '` нельзя было бы отметить.
+        if (fieldKind === 'multiselect') {
+          const options = raw.options;
+          if (!Array.isArray(options)) {
+            return {
+              ok: false,
+              error: `страница ${key}: blocks[${index}].fields[${fieldIndex}] — multiselect без массива options`,
+            };
+          }
+          const seen = new Set<string>();
+          for (const [optionIndex, option] of options.entries()) {
+            const item = option as Record<string, unknown> | null;
+            if (
+              typeof item !== 'object' ||
+              item === null ||
+              typeof item.value !== 'string' ||
+              typeof item.label !== 'string'
+            ) {
+              return {
+                ok: false,
+                error: `страница ${key}: blocks[${index}].fields[${fieldIndex}].options[${optionIndex}] — вариант без value/label`,
+              };
+            }
+            if (item.value === '' || item.value !== item.value.trim()) {
+              return {
+                ok: false,
+                error: `страница ${key}: blocks[${index}].fields[${fieldIndex}].options[${optionIndex}] — value пустое или с пробелами по краям`,
+              };
+            }
+            if (seen.has(item.value)) {
+              return {
+                ok: false,
+                error: `страница ${key}: blocks[${index}].fields[${fieldIndex}] — дубликат значения "${item.value}" в options`,
+              };
+            }
+            seen.add(item.value);
+          }
         }
       }
     }
