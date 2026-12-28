@@ -6,6 +6,7 @@ import type {
   proposed_ReportResult,
   proposed_ReportSuccess,
   proposed_PageView,
+  proposed_PageParams,
 } from '@matrica4/contract';
 import {
   buildPageMenuGroups,
@@ -158,7 +159,7 @@ export interface ModulePageArgs {
   view: proposed_PageView;
   reports: ReadonlyMap<string, proposed_ReportResult>;
   /** Параметры адреса страницы — ими предзаполняются поля формы. */
-  params: Readonly<Record<string, string>>;
+  params: proposed_PageParams;
 }
 
 export function renderModulePage(args: ModulePageArgs): string {

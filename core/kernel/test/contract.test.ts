@@ -82,6 +82,15 @@ describe('proposed_pageFieldValue: значения полей формы', () =
     ],
   };
   const checkbox: proposed_PageField = { name: 'c', label: 'Флажок', kind: 'checkbox' };
+  const multiselect: proposed_PageField = {
+    name: 'ids',
+    label: 'Контрагенты',
+    kind: 'multiselect',
+    options: [
+      { value: 'a', label: 'А' },
+      { value: 'b', label: 'Б' },
+    ],
+  };
 
   it('пустое значение и отсутствие параметра означают «не задано»', () => {
     expect(proposed_pageFieldValue(text, {})).toBeUndefined();
@@ -124,6 +133,25 @@ describe('proposed_pageFieldValue: значения полей формы', () =
     expect(proposed_pageFieldValue(withInitial, {})).toBe('all');
     expect(proposed_pageFieldValue(withInitial, { s: 'overdue' })).toBe('overdue');
   });
+
+  it('повторяющийся параметр: обычное поле берёт последнее значение', () => {
+    expect(proposed_pageFieldValue(text, { q: ['первое', 'второе'] })).toBe('второе');
+    expect(proposed_pageFieldValue(checkbox, { c: ['false', 'true'] })).toBe(true);
+    expect(proposed_pageFieldValue(text, { q: [] })).toBeUndefined();
+  });
+
+  it('multiselect: все значения параметра — без дублей, пустых и значений вне options', () => {
+    expect(proposed_pageFieldValue(multiselect, { ids: ['b', ' a ', 'a', 'мусор', ''] })).toEqual(['b', 'a']);
+    expect(proposed_pageFieldValue(multiselect, { ids: 'a' })).toEqual(['a']);
+    expect(proposed_pageFieldValue(multiselect, { ids: ['мусор'] })).toBeUndefined();
+    expect(proposed_pageFieldValue(multiselect, {})).toBeUndefined();
+  });
+
+  it('multiselect: initial может быть массивом и тоже чистится по options', () => {
+    const withInitial: proposed_PageField = { ...multiselect, initial: ['a', 'мусор'] };
+    expect(proposed_pageFieldValue(withInitial, {})).toEqual(['a']);
+    expect(proposed_pageFieldValue(withInitial, { ids: ['b'] })).toEqual(['b']);
+  });
 });
 
 describe('proposed_pageFormFilters: фильтры из полей формы', () => {
@@ -143,5 +171,24 @@ describe('proposed_pageFormFilters: фильтры из полей формы', 
 
   it('мусор в адресе не попадает в фильтры отчёта', () => {
     expect(proposed_pageFormFilters(fields, { startMs: 'вчера', dueState: 'nope' })).toEqual({});
+  });
+
+  it('multiselect попадает в фильтры массивом, остальные поля — последним значением', () => {
+    const withMulti: readonly proposed_PageField[] = [
+      ...fields,
+      {
+        name: 'ids',
+        label: 'Контрагенты',
+        kind: 'multiselect',
+        options: [
+          { value: 'a', label: 'А' },
+          { value: 'b', label: 'Б' },
+        ],
+      },
+    ];
+    expect(
+      proposed_pageFormFilters(withMulti, { q: ['первое', 'второе'], ids: ['a', 'b', 'мусор'] }),
+    ).toEqual({ q: 'второе', ids: ['a', 'b'] });
+    expect(proposed_pageFormFilters(withMulti, { ids: ['мусор'] })).toEqual({});
   });
 });

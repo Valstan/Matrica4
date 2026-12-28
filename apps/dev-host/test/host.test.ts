@@ -32,6 +32,7 @@ function seededDatabase(seed = 20261224): DatabaseSync {
 async function startStand(): Promise<{
   base: string;
   kernel: Kernel;
+  port: ReturnType<typeof createReportDataPort>;
   close: () => Promise<void>;
 }> {
   const stateDir = mkdtempSync(join(tmpdir(), 'm4-devhost-'));
@@ -39,13 +40,15 @@ async function startStand(): Promise<{
   const database = seededDatabase();
   const kernel = new Kernel({ modulesDir, stateDir, log: () => {} });
   await kernel.start();
-  const server = createDevServer({ kernel, data: createReportDataPort(database) });
+  const port = createReportDataPort(database);
+  const server = createDevServer({ kernel, data: port });
   await new Promise<void>((resolveListen) => server.listen(0, 'localhost', () => resolveListen()));
   const address = server.address();
-  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  const portNumber = typeof address === 'object' && address !== null ? address.port : 0;
   return {
-    base: `http://localhost:${port}`,
+    base: `http://localhost:${portNumber}`,
     kernel,
+    port,
     close: async () => {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       await kernel.stop();
@@ -221,7 +224,7 @@ describe('оболочка', () => {
       expect(plain.status).toBe(200);
       const plainHtml = await plain.text();
       expect(plainHtml).toContain('<form class="page-form" method="get" action="/p/reports.deadlines">');
-      expect(plainHtml).toContain('<label for="field-1-dueState">Срок исполнения</label>');
+      expect(plainHtml).toContain('<label for="field-1-2-dueState">Срок исполнения</label>');
 
       const filtered = await fetch(`${stand.base}/p/reports.deadlines?dueState=overdue`);
       const filteredHtml = await filtered.text();
@@ -238,6 +241,99 @@ describe('оболочка', () => {
 
       const garbage = await fetch(`${stand.base}/p/reports.deadlines?dueState=nope`);
       expect(contracts(await garbage.text())).toBe(contracts(plainHtml));
+    } finally {
+      await stand.close();
+    }
+  });
+
+  it('HTTP: multiselect контрагентов — повторяющиеся параметры, отметки и мусор', async () => {
+    const stand = await startStand();
+    try {
+      const contracts = (html: string): number =>
+        Number(/contracts: <b>([\d\s]+)<\/b>/.exec(html)?.[1]?.replace(/\s/g, '') ?? '-1');
+      /** Строк отчёта напрямую через ядро — эталон для сверки со страницей. */
+      const rowsFor = async (filters?: Record<string, unknown>): Promise<number> => {
+        const result = await stand.kernel.reports.execute(
+          'reports.contracts_deadlines',
+          stand.port,
+          filters,
+        );
+        expect(result.ok).toBe(true);
+        return result.ok ? result.rows.length : -1;
+      };
+
+      const api = await fetch(`${stand.base}/api/pages/reports.deadlines`);
+      expect(api.status).toBe(200);
+      const body = (await api.json()) as {
+        ok: boolean;
+        view: { blocks: Array<Record<string, unknown>> };
+      };
+      const form = body.view.blocks.find((block) => block.kind === 'form') as {
+        fields: Array<{ name: string; kind: string; options?: Array<{ value: string; label: string }> }>;
+      };
+      const field = form.fields.find((item) => item.name === 'counterpartyIds');
+      expect(field?.kind).toBe('multiselect');
+      const options = field?.options ?? [];
+      expect(options.length).toBeGreaterThan(1);
+
+      const plain = await (await fetch(`${stand.base}/p/reports.deadlines`)).text();
+      expect(plain).toContain('<legend>Контрагенты</legend>');
+      expect(plain).not.toContain('checked>');
+      const plainRows = await rowsFor(undefined);
+      expect(contracts(plain)).toBe(plainRows);
+
+      // Контрагент, у которого есть договоры: страница сверяется с отчётом,
+      // поэтому проверка не проходит «сама по себе» при неприменённом фильтре.
+      let first = '';
+      let firstRows = 0;
+      for (const option of options) {
+        const rows = await rowsFor({ counterpartyIds: [option.value] });
+        if (rows > 0 && rows < plainRows) {
+          first = option.value;
+          firstRows = rows;
+          break;
+        }
+      }
+      expect(first).not.toBe('');
+      const filtered = await (
+        await fetch(`${stand.base}/p/reports.deadlines?counterpartyIds=${encodeURIComponent(first)}`)
+      ).text();
+      expect(filtered).toContain(`name="counterpartyIds" value="${first}" checked>`);
+      expect(contracts(filtered)).toBe(firstRows);
+
+      // Повторяющиеся параметры: отмечены оба варианта, дубликат схлопывается.
+      const second = options.find((option) => option.value !== first)?.value ?? '';
+      const bothRows = await rowsFor({ counterpartyIds: [first, second] });
+      const both = await (
+        await fetch(
+          `${stand.base}/p/reports.deadlines?counterpartyIds=${encodeURIComponent(first)}&counterpartyIds=${encodeURIComponent(second)}&counterpartyIds=${encodeURIComponent(first)}`,
+        )
+      ).text();
+      expect(both).toContain(`name="counterpartyIds" value="${first}" checked>`);
+      expect(both).toContain(`name="counterpartyIds" value="${second}" checked>`);
+      expect(contracts(both)).toBe(bothRows);
+
+      // Мусорный id отметку не ставит и фильтр не включает.
+      const garbage = await (
+        await fetch(`${stand.base}/p/reports.deadlines?counterpartyIds=${encodeURIComponent('нет-такого')}`)
+      ).text();
+      expect(garbage).not.toContain('checked>');
+      expect(contracts(garbage)).toBe(plainRows);
+    } finally {
+      await stand.close();
+    }
+  });
+
+  it('HTTP: параметры с именами свойств Object.prototype не роняют оболочку', async () => {
+    const stand = await startStand();
+    try {
+      for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+        const response = await fetch(`${stand.base}/p/sample.sample-page?${key}=1&${key}=2`);
+        expect(response.status, key).toBe(200);
+      }
+      const api = await fetch(`${stand.base}/api/pages/reports.deadlines?toString=1&toString=2`);
+      expect(api.status).toBe(200);
+      expect((await api.json()) as { ok: boolean }).toMatchObject({ ok: true });
     } finally {
       await stand.close();
     }

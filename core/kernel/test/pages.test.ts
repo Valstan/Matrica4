@@ -224,6 +224,106 @@ describe('proposed_pages: загрузка вкладов и исполнени�
     await kernel.stop();
   });
 
+  it('multiselect: ядро принимает поле и проверяет список вариантов', async () => {
+    const { base, modulesDir, stateDir } = makeStand();
+    stands.push(base);
+    writeModule(
+      modulesDir,
+      'demo',
+      OK_ENTRY,
+      {
+        contributes: {
+          pages: [
+            { id: 'ok', title: 'Ок', entry: 'ok.mjs' },
+            { id: 'empty', title: 'Пустой список', entry: 'empty.mjs' },
+            { id: 'no-options', title: 'Без вариантов', entry: 'noOptions.mjs' },
+            { id: 'bad-option', title: 'Кривой вариант', entry: 'badOption.mjs' },
+            { id: 'duplicate', title: 'Дубликат', entry: 'duplicate.mjs' },
+            { id: 'blank-value', title: 'Пустое значение', entry: 'blankValue.mjs' },
+            { id: 'padded-value', title: 'Значение с пробелами', entry: 'paddedValue.mjs' },
+            { id: 'bad-initial', title: 'Кривой initial', entry: 'badInitial.mjs' },
+            { id: 'ok-initial', title: 'Начальные значения', entry: 'okInitial.mjs' },
+          ],
+        },
+      },
+      {
+        'ok.mjs': `export default () => ({
+          title: 'Ок',
+          blocks: [
+            { kind: 'form', fields: [{ name: 'ids', label: 'Контрагенты', kind: 'multiselect', options: [{ value: 'a', label: 'А' }] }] },
+          ],
+        });`,
+        'empty.mjs': `export default () => ({
+          title: 'Пустой список',
+          blocks: [{ kind: 'form', fields: [{ name: 'ids', label: 'Контрагенты', kind: 'multiselect', options: [] }] }],
+        });`,
+        'noOptions.mjs': `export default () => ({
+          title: 'Без вариантов',
+          blocks: [{ kind: 'form', fields: [{ name: 'ids', label: 'Контрагенты', kind: 'multiselect' }] }],
+        });`,
+        'badOption.mjs': `export default () => ({
+          title: 'Кривой вариант',
+          blocks: [{ kind: 'form', fields: [{ name: 'ids', label: 'Контрагенты', kind: 'multiselect', options: [{ value: 'a' }] }] }],
+        });`,
+        'duplicate.mjs': `export default () => ({
+          title: 'Дубликат',
+          blocks: [{ kind: 'form', fields: [{ name: 'ids', label: 'Контрагенты', kind: 'multiselect', options: [{ value: 'a', label: 'А' }, { value: 'a', label: 'Б' }] }] }],
+        });`,
+        'blankValue.mjs': `export default () => ({
+          title: 'Пустое значение',
+          blocks: [{ kind: 'form', fields: [{ name: 'ids', label: 'Контрагенты', kind: 'multiselect', options: [{ value: '', label: 'А' }] }] }],
+        });`,
+        'paddedValue.mjs': `export default () => ({
+          title: 'Значение с пробелами',
+          blocks: [{ kind: 'form', fields: [{ name: 'ids', label: 'Контрагенты', kind: 'multiselect', options: [{ value: ' a ', label: 'А' }] }] }],
+        });`,
+        'badInitial.mjs': `export default () => ({
+          title: 'Кривой initial',
+          blocks: [{ kind: 'form', fields: [{ name: 'q', label: 'Поиск', kind: 'text', initial: 42 }] }],
+        });`,
+        'okInitial.mjs': `export default () => ({
+          title: 'Начальные значения',
+          blocks: [{ kind: 'form', fields: [{ name: 'q', label: 'Поиск', kind: 'text', initial: 'Д-1' }, { name: 'ids', label: 'Контрагенты', kind: 'multiselect', options: [{ value: 'a', label: 'А' }], initial: ['a'] }] }],
+        });`,
+      },
+    );
+    const kernel = new Kernel({ modulesDir, stateDir, log: () => {} });
+    expect((await kernel.start())[0]?.state).toBe('active');
+    const port = { async listEntities() { return []; }, async listRows() { return []; } };
+    expect(await kernel.pages.execute('demo.ok', { data: port, params: {} })).toMatchObject({ ok: true });
+    // Пустой справочник — законное состояние: поле рисуется без вариантов.
+    expect(await kernel.pages.execute('demo.empty', { data: port, params: {} })).toMatchObject({ ok: true });
+    expect(await kernel.pages.execute('demo.no-options', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('multiselect без массива options'),
+    });
+    expect(await kernel.pages.execute('demo.bad-option', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('options[0]'),
+    });
+    expect(await kernel.pages.execute('demo.duplicate', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('дубликат значения'),
+    });
+    // Значение варианта обрезается контрактом и оболочкой: пустое или с
+    // пробелами по краям значение отметить нельзя — такое поле ядро не пускает.
+    expect(await kernel.pages.execute('demo.blank-value', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('value пустое или с пробелами'),
+    });
+    expect(await kernel.pages.execute('demo.padded-value', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('value пустое или с пробелами'),
+    });
+    // `initial` читается как строка или массив строк — иначе упал бы рендер.
+    expect(await kernel.pages.execute('demo.bad-initial', { data: port, params: {} })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('initial — строка или массив строк'),
+    });
+    expect(await kernel.pages.execute('demo.ok-initial', { data: port, params: {} })).toMatchObject({ ok: true });
+    await kernel.stop();
+  });
+
   it('отсутствующий файл entry страницы валит активацию модуля', async () => {
     const { base, modulesDir, stateDir } = makeStand();
     stands.push(base);

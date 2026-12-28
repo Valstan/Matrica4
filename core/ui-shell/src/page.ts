@@ -4,6 +4,7 @@ import type {
   proposed_PageField,
   proposed_PageFormBlock,
   proposed_PageLinksBlock,
+  proposed_PageParams,
   proposed_PageReportBlock,
   proposed_PageStatsBlock,
   proposed_PageTableBlock,
@@ -30,7 +31,7 @@ export interface UiPageRenderOptions {
   /** Ссылка на страницу по её глобальному ключу. */
   pageHref(pageKey: string): string;
   /** Параметры адреса страницы — ими предзаполняются поля формы. */
-  params?: Readonly<Record<string, string>>;
+  params?: proposed_PageParams;
   /** Адрес текущей страницы без параметров: `action` формы и кнопка «Сбросить». */
   formAction?: string;
 }
@@ -103,19 +104,32 @@ function renderLinks(block: proposed_PageLinksBlock, pageHref: (pageKey: string)
 
 const FIELD_TRUE = ['1', 'true', 'on', 'yes'];
 
-/** `id` поля: имя параметра может содержать только безопасные символы. */
-function fieldId(name: string, blockIndex: number): string {
-  return `field-${blockIndex}-${name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+/**
+ * `id` поля: индекс блока + индекс поля внутри формы + имя параметра (имя
+ * может содержать только безопасные символы). Индекс поля нужен, чтобы два
+ * поля одной формы со схожими именами (`a.b` и `a b`) не дали одинаковый `id`.
+ */
+function fieldId(name: string, blockIndex: number, fieldIndex: number): string {
+  return `field-${blockIndex}-${fieldIndex}-${name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+}
+
+/** Значения параметра адреса списком: строка — один элемент, массив — как есть. */
+function paramValues(field: proposed_PageField, params: proposed_PageParams): readonly string[] {
+  const raw = params[field.name] ?? field.initial;
+  if (raw === undefined) return [];
+  return typeof raw === 'string' ? [raw] : raw;
 }
 
 function renderFieldInput(
   field: proposed_PageField,
-  params: Readonly<Record<string, string>>,
+  params: proposed_PageParams,
   id: string,
 ): string {
   // Значение обрезается так же, как при приведении к фильтру
-  // (`proposed_pageFieldValue`): форма и фильтр не расходятся.
-  const value = (params[field.name] ?? field.initial ?? '').trim();
+  // (`proposed_pageFieldValue`): форма и фильтр не расходятся. Из
+  // повторяющегося параметра берётся последнее значение.
+  const values = paramValues(field, params);
+  const value = String(values.length > 0 ? values[values.length - 1] : '').trim();
   const common = `id="${escapeHtml(id)}" name="${escapeHtml(field.name)}"`;
   switch (field.kind) {
     case 'checkbox': {
@@ -149,14 +163,58 @@ ${options}
     }
     case 'text':
       return `<input type="text" ${common} value="${escapeHtml(value)}">`;
+    case 'multiselect':
+      // Из `renderForm` эта ветка недостижима (группа рисуется отдельно, с
+      // легендой вместо подписи), но `switch` обязан покрывать все виды поля.
+      return renderMultiselect(field, params, id);
   }
+}
+
+/**
+ * Группа флажков в `fieldset`/`legend`: подпись поля видна всегда, отметки
+ * отправляются повторяющимися параметрами с одним именем. Варианты вне
+ * `options` игнорируются — как и при приведении к фильтру.
+ */
+function renderMultiselect(
+  field: proposed_PageField,
+  params: proposed_PageParams,
+  id: string,
+): string {
+  const allowed = new Set((field.options ?? []).map((option) => option.value));
+  const selected = new Set(
+    paramValues(field, params)
+      .map((item) => String(item).trim())
+      .filter((item) => item !== '' && allowed.has(item)),
+  );
+  const hint = field.hint ? `\n<small class="hint">${escapeHtml(field.hint)}</small>` : '';
+  const options = field.options ?? [];
+  const items = options
+    .map((option, index) => {
+      const optionId = `${id}-${index}`;
+      return `<div class="option">
+<input type="checkbox" id="${escapeHtml(optionId)}" name="${escapeHtml(field.name)}" value="${escapeHtml(option.value)}"${selected.has(option.value) ? ' checked' : ''}>
+<label for="${escapeHtml(optionId)}">${escapeHtml(option.label)}</label>
+</div>`;
+    })
+    .join('\n');
+  const body = options.length > 0 ? items : '<p class="empty">Нет вариантов.</p>';
+  return `<fieldset>
+<legend>${escapeHtml(field.label)}</legend>${hint}
+${body}
+</fieldset>`;
 }
 
 function renderForm(block: proposed_PageFormBlock, options: UiPageRenderOptions, blockIndex: number): string {
   const params = options.params ?? {};
   const fields = block.fields
-    .map((field) => {
-      const id = fieldId(field.name, blockIndex);
+    .map((field, fieldIndex) => {
+      const id = fieldId(field.name, blockIndex, fieldIndex);
+      if (field.kind === 'multiselect') {
+        // Подпись группы — `legend` внутри `fieldset`, `label for` тут неуместен.
+        return `<div class="field">
+${renderMultiselect(field, params, id)}
+</div>`;
+      }
       const hint = field.hint ? `\n<small class="hint">${escapeHtml(field.hint)}</small>` : '';
       return `<div class="field">
 <label for="${escapeHtml(id)}">${escapeHtml(field.label)}</label>

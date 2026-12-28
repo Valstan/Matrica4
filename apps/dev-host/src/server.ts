@@ -66,9 +66,23 @@ function safeFileName(value: string): string {
   return value.replaceAll(/[^a-zA-Z0-9_-]/g, '_') || 'report';
 }
 
-function queryParams(url: URL): Record<string, string> {
-  const params: Record<string, string> = {};
-  for (const [key, value] of url.searchParams) params[key] = value;
+/**
+ * Параметры адреса: одиночный параметр — строка, повторяющийся — массив
+ * значений в порядке появления (`multiselect` отправляет отметки именно так).
+ *
+ * Объект создаётся без прототипа: параметр с именем `constructor`, `toString`
+ * или `__proto__` — обычный строковый параметр, а не унаследованное свойство
+ * `Object.prototype` (иначе повторяющийся `?constructor=1&constructor=2` ронял
+ * оболочку, а модуль читал бы из параметров чужие функции).
+ */
+function queryParams(url: URL): Record<string, string | string[]> {
+  const params = Object.create(null) as Record<string, string | string[]>;
+  for (const [key, value] of url.searchParams) {
+    const current = params[key];
+    if (current === undefined) params[key] = value;
+    else if (typeof current === 'string') params[key] = [current, value];
+    else current.push(value);
+  }
   return params;
 }
 

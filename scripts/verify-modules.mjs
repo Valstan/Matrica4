@@ -52,6 +52,7 @@ const KNOWN_PROPOSED_APIS = new Set([
   'proposed_PageView',
   'proposed_PageDescriptor',
   'proposed_PageContext',
+  'proposed_PageParams',
   'proposed_PageProvider',
   'proposed_PageResult',
   'proposed_PageRegistry',

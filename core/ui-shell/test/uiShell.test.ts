@@ -230,13 +230,13 @@ describe('форма ввода параметров страницы', () => {
       formAction: '/p/reports.deadlines',
     });
     expect(html).toContain('<form class="page-form" method="get" action="/p/reports.deadlines">');
-    expect(html).toContain('<label for="field-0-q">Поиск &lt;по номеру&gt;</label>');
+    expect(html).toContain('<label for="field-0-0-q">Поиск &lt;по номеру&gt;</label>');
     expect(html).toContain('<small class="hint">Часть номера</small>');
-    expect(html).toContain('<input type="text" id="field-0-q" name="q" value="Д-1">');
-    expect(html).toContain('<input type="date" id="field-0-startMs" name="startMs" value="2026-12-01">');
-    expect(html).toContain('<input type="number" id="field-0-limit" name="limit" value="50">');
+    expect(html).toContain('<input type="text" id="field-0-0-q" name="q" value="Д-1">');
+    expect(html).toContain('<input type="date" id="field-0-1-startMs" name="startMs" value="2026-12-01">');
+    expect(html).toContain('<input type="number" id="field-0-2-limit" name="limit" value="50">');
     expect(html).toContain('<option value="overdue" selected>Просроченные</option>');
-    expect(html).toContain('<input type="checkbox" id="field-0-flag" name="flag" value="true" checked>');
+    expect(html).toContain('<input type="checkbox" id="field-0-4-flag" name="flag" value="true" checked>');
     expect(html).toContain('>Построить<');
     expect(html).toContain('<a class="button ghost" href="/p/reports.deadlines">Сбросить</a>');
   });
@@ -260,8 +260,8 @@ describe('форма ввода параметров страницы', () => {
       ],
     };
     const html = renderPageBody(twoForms, base);
-    expect(html).toContain('<label for="field-0-q">Первая</label>');
-    expect(html).toContain('<label for="field-2-q">Вторая</label>');
+    expect(html).toContain('<label for="field-0-0-q">Первая</label>');
+    expect(html).toContain('<label for="field-2-0-q">Вторая</label>');
   });
 
   it('без параметров форма пустая: флажок снят, у select выбрано «не задано»', () => {
@@ -281,5 +281,122 @@ describe('форма ввода параметров страницы', () => {
     const html = renderPageBody(FORM_VIEW, base);
     expect(html).toContain('<form class="page-form" method="get">');
     expect(html).not.toContain('Сбросить');
+  });
+
+  it('поля одной формы со схожими именами получают разные id', () => {
+    const view: proposed_PageView = {
+      title: 'Фильтры',
+      blocks: [
+        {
+          kind: 'form',
+          fields: [
+            { name: 'a.b', label: 'Первое', kind: 'text' },
+            { name: 'a b', label: 'Второе', kind: 'text' },
+          ],
+        },
+      ],
+    };
+    const html = renderPageBody(view, base);
+    // Имена после санитизации совпадают (`a_b`), различает индекс поля.
+    expect(html).toContain('<label for="field-0-0-a_b">Первое</label>');
+    expect(html).toContain('<label for="field-0-1-a_b">Второе</label>');
+  });
+});
+
+describe('multiselect в форме страницы', () => {
+  const MULTI_VIEW: proposed_PageView = {
+    title: 'Фильтры',
+    blocks: [
+      {
+        kind: 'form',
+        fields: [
+          {
+            name: 'ids',
+            label: 'Контрагенты <все>',
+            kind: 'multiselect',
+            hint: 'Без отметок — все контрагенты',
+            options: [
+              { value: 'a', label: 'Альфа' },
+              { value: 'b', label: 'Бета' },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const base = { reports: new Map<string, proposed_ReportResult>(), pageHref: (key: string) => `/p/${key}` };
+
+  it('рисует группу флажков с легендой и отметками из параметров адреса', () => {
+    const html = renderPageBody(MULTI_VIEW, {
+      ...base,
+      params: { ids: ['b', 'мусор'] },
+      formAction: '/p/reports.deadlines',
+    });
+    expect(html).toContain('<fieldset>');
+    expect(html).toContain('<legend>Контрагенты &lt;все&gt;</legend>');
+    expect(html).toContain('<input type="checkbox" id="field-0-0-ids-0" name="ids" value="a">');
+    expect(html).toContain('<input type="checkbox" id="field-0-0-ids-1" name="ids" value="b" checked>');
+    expect(html).toContain('<label for="field-0-0-ids-1">Бета</label>');
+    expect(html).toContain('<small class="hint">Без отметок — все контрагенты</small>');
+    // Подпись группы — легенда; одиночной подписи поля у группы нет.
+    expect(html).not.toContain('<label for="field-0-0-ids">');
+  });
+
+  it('одиночный параметр-строка тоже отмечает вариант', () => {
+    const html = renderPageBody(MULTI_VIEW, { ...base, params: { ids: 'a' } });
+    expect(html).toContain('name="ids" value="a" checked>');
+    expect(html).toContain('name="ids" value="b">');
+  });
+
+  it('значения и подписи вариантов экранируются', () => {
+    const view: proposed_PageView = {
+      title: 'Фильтры',
+      blocks: [
+        {
+          kind: 'form',
+          fields: [
+            {
+              name: 'ids',
+              label: 'Контрагенты',
+              kind: 'multiselect',
+              options: [{ value: '"><script>alert(1)</script>', label: '<b>Альфа</b>' }],
+            },
+          ],
+        },
+      ],
+    };
+    const html = renderPageBody(view, { ...base, params: { ids: ['"><script>alert(1)</script>'] } });
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<b>Альфа</b>');
+    expect(html).toContain('&lt;b&gt;Альфа&lt;/b&gt;');
+  });
+
+  it('пустой список вариантов не роняет рендер', () => {
+    const view: proposed_PageView = {
+      title: 'Фильтры',
+      blocks: [
+        { kind: 'form', fields: [{ name: 'ids', label: 'Контрагенты', kind: 'multiselect', options: [] }] },
+      ],
+    };
+    expect(renderPageBody(view, base)).toContain('Нет вариантов');
+  });
+
+  it('повторяющийся параметр обычного поля: в форме остаётся последнее значение', () => {
+    const view: proposed_PageView = {
+      title: 'Фильтры',
+      blocks: [
+        {
+          kind: 'form',
+          fields: [
+            { name: 'q', label: 'Поиск', kind: 'text' },
+            { name: 'flag', label: 'Флажок', kind: 'checkbox' },
+          ],
+        },
+      ],
+    };
+    const html = renderPageBody(view, { ...base, params: { q: ['первое', 'второе'], flag: ['false', 'true'] } });
+    expect(html).toContain('<input type="text" id="field-0-0-q" name="q" value="второе">');
+    expect(html).toContain('name="flag" value="true" checked>');
   });
 });
