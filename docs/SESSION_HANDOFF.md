@@ -3,8 +3,8 @@
 > Стикер нитки: пишется по ходу шагов (D-066), читается следующей сессией. Всё, что не влезло, — в свой дом: [`PENDING_FOLLOWUPS.md`](PENDING_FOLLOWUPS.md), [`GOTCHAS.md`](GOTCHAS.md), [`COMPLETED.md`](COMPLETED.md), `mailbox/`, `git log`. Потолок — 64 КБ, рабочий стикер ≤16 КБ (D-265).
 
 **Status:** ACTIVE
-**Updated:** 2026-12-29 (ассистент — PR #17 слит через squash (`ced0c73`): `multiselect` в `main`, контракт `0.5.0`; промт #197 не архивирован)
-**Branch:** `docs/close-multiselect-step` (от `main` @ `ced0c73`; PR — по слову владельца)
+**Updated:** 2026-12-29 (ассистент — PR #18 слит через squash (`01645bf`), шаг `multiselect` закрыт; ветки шага удалены локально и на GitHub; промт #197 не архивирован)
+**Branch:** `main` @ `01645bf` (ветки шага удалены; следующий шаг — с новой ветки)
 
 ## Текущая нитка
 
@@ -20,7 +20,7 @@
 - Стенд: 48 вариантов контрагентов, без отметок — 30 договоров; один контрагент — 2 договора и одна отметка; два контрагента с дубликатом параметра — две отметки; мусорный id и XSS-попытка отметку не ставят и фильтр не включают; `?dueState=all&dueState=overdue` по-прежнему берёт последнее значение; `sample` на повторяющемся `name` показывает последнее; параметры `constructor` / `toString` / `__proto__` / `hasOwnProperty` страницу не роняют.
 - Критик (независимый read-only под-агент): план выполнен, за границы шага ничего не вышло; найденное исправлено в этом же шаге — повторяющийся параметр с именем свойства `Object.prototype` (`?constructor=1&constructor=2`) ронял стенд в 500 (объект параметров теперь без прототипа); `id` поля учитывает индекс поля (два похожих имени в одной форме больше не совпадают); ядро отвергает вариант с пустым или необрезанным `value` и кривой `initial` (иначе упал бы рендер вместо `{ ok: false }`); e2e-проверка фильтра сверяется с отчётом напрямую (была тавтологичной); фильтр `counterpartyIds` у отчёта `contracts_deadlines` покрыт юнит-тестом.
 - Вне границ шага (осознанно): поиск и автодополнение по вариантам (`docs/pending/ui-shell-multiselect-search.md`), обязательные поля, серверная валидация, действия и запись.
-- PR #17 (`feat: multiselect field in ui-shell page forms (no write path)`) слит через squash 29.12.2026 → `main` @ `ced0c73`; `ci` и `gitleaks` зелёные на PR и на `main`. Ветка `feat/ui-shell-multiselect` не удалена — ждёт слова владельца. Строка по шагу — в `docs/COMPLETED.md`.
+- PR #17 (`feat: multiselect field in ui-shell page forms (no write path)`) слит через squash 29.12.2026 → `main` @ `ced0c73`; `ci` и `gitleaks` зелёные на PR и на `main`. Docs-only PR #18 закрыл шаг → `main` @ `01645bf`. Ветки `feat/ui-shell-multiselect` и `docs/close-multiselect-step` удалены локально и на GitHub (слово владельца 29.12.2026). Строка по шагу — в `docs/COMPLETED.md`.
 
 ## Предыдущие шаги (кратко)
 
@@ -33,10 +33,10 @@
 
 ## Состояние
 
-- Ветка: `docs/close-multiselect-step` (от `main` @ `ced0c73`); PR/слияние — по слову владельца.
+- Ветка: `main` @ `01645bf`; ветки шага удалены, следующий шаг — с новой ветки.
 - Отчётов в модуле: 18, все в `main`. Белый список стенда: `erp_reg_stock_movements`, `erp_reg_stock_balance`, `erp_nomenclature`, `warehouse_locations`.
-- Последний слитый PR: #17 (`ced0c73`, `feat: multiselect field in ui-shell page forms (no write path)`).
-- Ветки `feat/f1-warehouse-audit`, `feat/f1-engine-presets`, `docs/f1-warehouse-step-closed`, `docs/sync-state-and-canon-directive`, `docs/brain-system-prompt-197`, `docs/close-brain-system-step`, `feat/ui-shell-form-block`, `docs/close-form-step` удалены локально и на GitHub. Ветка `feat/ui-shell-multiselect` после squash **не удалена** — слово владельца не давалось.
+- Последний слитый PR: #18 (`01645bf`, `docs: close multiselect step after PR #17 merge`).
+- Ветки `feat/f1-warehouse-audit`, `feat/f1-engine-presets`, `docs/f1-warehouse-step-closed`, `docs/sync-state-and-canon-directive`, `docs/brain-system-prompt-197`, `docs/close-brain-system-step`, `feat/ui-shell-form-block`, `docs/close-form-step`, `feat/ui-shell-multiselect`, `docs/close-multiselect-step` удалены локально и на GitHub; на GitHub осталась только `main`.
 - Контракт: `CORE_API_VERSION` `0.5.0` в `main`; модули `reports` и `sample` объявляют `coreApi: 0.5.0`.
 - Строгие таблицы v3 не содержат `contract_amount_rub` и `engine_count_total` — отчёты v4 считают суммы и объём только из `sections_json`. `erp_counterparties` покрывает только заказчиков (`customer`); поставщики, двигатели и `parts_compatibility` остались на EAV.
 - `payments_json` в `erp_contracts` — легаси-зеркало, не источник правды по платежам.
